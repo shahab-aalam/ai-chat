@@ -1,4 +1,4 @@
-"""Read-only Git repository intelligence MCP server.
+"""Read-only Git repository intelligence MCP server..........
 
 The server never stages, commits, checks out, resets, or writes repository files.
 """
@@ -35,7 +35,8 @@ def _run_git(*args: str, timeout: int = 15) -> str:
     if not root.exists() or not root.is_dir():
         raise ValueError(f"Configured repository directory does not exist: {root}")
     result = subprocess.run(
-        ["git", *args], cwd=str(root), capture_output=True, text=True,
+        ["git", *args], cwd=str(root), stdin=subprocess.DEVNULL,
+        capture_output=True, text=True,
         encoding="utf-8", errors="replace", timeout=timeout, check=False,
     )
     if result.returncode != 0:
