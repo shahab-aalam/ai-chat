@@ -658,3 +658,67 @@ textarea {
     max-width: 90%;
   }
 }
+
+/* Structured remote Git comparison */
+.git-comparison {
+  margin-top: 18px;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+  color: var(--text-primary);
+}
+.git-comparison-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 1px solid var(--border-light);
+}
+.git-comparison-heading h3 { margin: 0 0 4px; font-size: 15px; }
+.git-comparison-heading p { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.git-complete, .git-incomplete, .git-binary-tag {
+  font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 999px;
+  background: #e8f7ee; color: #16743b; white-space: nowrap;
+}
+.git-incomplete { background: #fff3dc; color: #8a5700; }
+.git-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--border-light); border-bottom: 1px solid var(--border-light); }
+.git-summary-grid div { display: flex; flex-direction: column; gap: 3px; padding: 12px; background: #fafafa; }
+.git-summary-grid strong { font-size: 19px; font-variant-numeric: tabular-nums; }
+.git-summary-grid span, .git-file-header small, .git-file-meta, .git-commit-row small { color: var(--text-secondary); font-size: 11px; }
+.git-commit-list { padding: 12px 16px; border-bottom: 1px solid var(--border-light); font-size: 12px; }
+.git-commit-row { display: grid; grid-template-columns: 82px minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-top: 8px; }
+.git-commit-row code { color: #555; }
+.git-commit-row span { overflow-wrap: anywhere; }
+.git-file-card { border-bottom: 1px solid var(--border-light); }
+.git-file-card:last-of-type { border-bottom: 0; }
+.git-file-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px 8px; }
+.git-file-header div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.git-file-header strong { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.git-file-counts { color: #16803d; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.git-binary-tag { background: #eef0f3; color: #505866; }
+.git-file-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 0 16px 10px; }
+.git-binary-info, .git-diff-warning { margin: 0 12px 12px; padding: 9px 11px; border-radius: 7px; background: #f4f5f7; color: #555; font-size: 11px; }
+.git-diff-warning { background: #fff3dc; color: #805400; }
+.git-hunk { margin: 0 10px 10px; border: 1px solid #e6e8eb; border-radius: 7px; overflow: hidden; }
+.git-hunk-heading { padding: 6px 10px; background: #f2f5f9; color: #52647b; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.git-code-line { display: grid; grid-template-columns: 42px 42px 18px minmax(0, 1fr); align-items: start; min-height: 21px; padding: 1px 6px; font: 11px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.git-code-line code { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.git-line-number { color: #9299a3; text-align: right; padding-right: 7px; user-select: none; }
+.git-line-marker { text-align: center; color: #7a818b; }
+.git-code-line.added { background: #eaf7ed; color: #145c2e; }
+.git-code-line.added .git-line-marker { color: #16803d; font-weight: 700; }
+.git-code-line.removed { background: #fff0f0; color: #9b2424; }
+.git-code-line.removed .git-line-marker { color: #c43131; font-weight: 700; }
+.git-comparison-footnote { margin: 0; padding: 12px 16px; background: #fafafa; border-top: 1px solid var(--border-light); color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
+@media (max-width: 640px) {
+  .git-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .git-commit-row { grid-template-columns: 72px minmax(0, 1fr); }
+  .git-commit-row small { grid-column: 2; }
+  .git-comparison-heading { flex-direction: column; }
+}
+
+.git-commit-identifiers { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px; border-bottom: 1px solid var(--border-light); color: var(--text-secondary); font-size: 10px; }
+.git-commit-identifiers code { color: var(--text-primary); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.git-no-changes { padding: 18px 16px; color: var(--text-secondary); font-size: 12px; }

@@ -26,7 +26,7 @@ TOP_K = int(os.getenv("TOP_K", "4"))
 MIN_SIMILARITY = float(os.getenv("MIN_SIMILARITY", "0.35"))
 MAX_TOOL_ITERATIONS = int(os.getenv("MAX_TOOL_ITERATIONS", "5"))
 REST_COUNTRIES_API_URL = os.getenv("REST_COUNTRIES_API_URL", "https://api.restcountries.com/countries/v5")
-REST_COUNTRIES_API_KEY = os.getenv("REST_COUNTRIES_API_KEY", "rc_live_e893fc385e7942e2adb5e39676453f49")
+REST_COUNTRIES_API_KEY = os.getenv("REST_COUNTRIES_API_KEY", "")
 GIT_REPOSITORY_ROOT = path_setting("GIT_REPOSITORY_ROOT", "D:\\LMKR\\AI\\test_git\\repository_server")
 CORS_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:4200").split(",") if x.strip()]
 

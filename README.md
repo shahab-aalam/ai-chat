@@ -112,9 +112,15 @@ Run the deterministic routing tests:
 python -m unittest test_routing -v
 ```
 
-Run repository tool unit tests (creates a temporary Git repo and does not touch your project):
+Run local and remote repository unit tests (create temporary Git repositories and do not touch your project or require GitHub credentials):
 ```powershell
 python -m unittest test_repository_server -v
+python -m unittest test_remote_repository -v
+```
+
+Run SQLite metadata and backward-compatible migration tests:
+```powershell
+python -m unittest test_database_metadata -v
 ```
 
 Run agent orchestration tests (mocks Ollama and MCP, verifies RAG + Git are both selected for traceability and generic questions do not start MCP):
@@ -149,3 +155,16 @@ Backend logs include routing decisions, RAG chunk filenames/indices/scores, disc
 ## Safety and limitations
 
 This is a local learning POC, not a production deployment. Repository MCP is read-only, but code and document contents are untrusted input. Do not expose the service publicly without authentication, authorization, audit controls, process supervision, and stronger repository allowlisting. LLM-generated compliance assessments require human review; search absence alone must never be reported as definitive proof of non-implementation.
+
+## Remote GitHub branch comparison (new)
+
+The Repository Intelligence MCP now also supports one configured remote GitHub repository. Configure `GIT_REMOTE_URL` and `GIT_CACHE_DIR` in `backend/.env`, authenticate Git on the Windows account using GitHub CLI (`gh auth login`, then `gh auth setup-git`), and restart FastAPI. See [SETUP-WINDOWS.md](SETUP-WINDOWS.md#remote-github-repository-integration-first-version-one-private-repository) for the full setup and required GitHub information.
+
+New remote MCP tools:
+- `fetch_remote_repository`: clone once and fetch/prune configured remote refs.
+- `list_remote_branches`: fetch and list remote branches.
+- `compare_remote_branches`: return source-only commits, commit SHAs, merge base, changed-file metadata, complete text-file hunks with old/new line numbers, and binary-file metadata.
+
+The Angular chat renders the structured Git diff directly. Llama 3.2 receives only a compact summary, not the complete patch, so it cannot silently rewrite or omit diff lines. The backend returns the full structured diff separately as `git_comparison`, and persists it as message metadata in SQLite so reopening the chat restores the diff panel.
+
+This first version supports one GitHub.com remote, read-only fetch/inspection, and a 2 MB per-file / 20 MB total diff payload limit. A result with a truncated file is explicitly marked incomplete. Renames are currently shown as a deleted path plus an added path.

@@ -96,6 +96,60 @@
                 {{ src }}
               </span>
             </div>
+            <section class="git-comparison" *ngIf="m.gitComparison as comparison">
+              <div class="git-comparison-heading">
+                <div>
+                  <h3>Remote Git comparison</h3>
+                  <p>{{ comparison.source_branch }} → {{ comparison.target_branch }}</p>
+                </div>
+                <span class="git-complete" [class.git-incomplete]="!comparison.complete">
+                  {{ comparison.complete ? 'Complete diff' : 'Some diffs need review' }}
+                </span>
+              </div>
+              <div class="git-commit-identifiers">
+                <span>Source commit <code>{{ comparison.source_commit | slice:0:12 }}</code></span>
+                <span>Target commit <code>{{ comparison.target_commit | slice:0:12 }}</code></span>
+                <span>Merge base <code>{{ comparison.merge_base | slice:0:12 }}</code></span>
+              </div>
+              <div class="git-summary-grid">
+                <div><strong>{{ comparison.changed_file_count }}</strong><span>Changed files</span></div>
+                <div><strong>{{ comparison.source_only_commit_count }}</strong><span>Source-only commits</span></div>
+                <div><strong>{{ comparison.additions }}</strong><span>Added lines</span></div>
+                <div><strong>{{ comparison.deletions }}</strong><span>Removed lines</span></div>
+              </div>
+              <div class="git-commit-list" *ngIf="comparison.source_only_commits?.length">
+                <strong>Commits in source not represented in target</strong>
+                <div *ngFor="let commit of comparison.source_only_commits" class="git-commit-row">
+                  <code>{{ commit.sha | slice:0:10 }}</code>
+                  <span>{{ commit.message }}</span>
+                  <small>{{ commit.author }} · {{ commit.date | date:'mediumDate' }}</small>
+                </div>
+              </div>
+              <div class="git-no-changes" *ngIf="comparison.files?.length === 0">No file-level differences were found between these branch snapshots.</div>
+              <article class="git-file-card" *ngFor="let file of comparison.files">
+                <header class="git-file-header">
+                  <div><strong>{{ file.path }}</strong><small>{{ file.change_type }} · {{ file.extension || 'no extension' }}</small></div>
+                  <span class="git-file-counts" *ngIf="!file.binary">+{{ file.additions }} / −{{ file.deletions }}</span>
+                  <span class="git-binary-tag" *ngIf="file.binary">Binary file</span>
+                </header>
+                <div class="git-file-meta">
+                  <span>Target: {{ file.target?.size_bytes ?? '—' }} bytes · {{ file.target?.line_count ?? '—' }} lines · SHA {{ file.target?.sha ? (file.target.sha | slice:0:12) : '—' }}</span>
+                  <span>Source: {{ file.source?.size_bytes ?? '—' }} bytes · {{ file.source?.line_count ?? '—' }} lines · SHA {{ file.source?.sha ? (file.source.sha | slice:0:12) : '—' }}</span>
+                </div>
+                <div class="git-binary-info" *ngIf="file.binary">Binary content is not rendered as code. SHA and file-size metadata are shown above.</div>
+                <div class="git-diff-warning" *ngIf="file.diff_truncated">{{ file.diff_note || 'Diff was truncated by a safety limit.' }}</div>
+                <div class="git-hunk" *ngFor="let hunk of file.hunks">
+                  <div class="git-hunk-heading">{{ hunk.header }}</div>
+                  <div class="git-code-line" *ngFor="let line of hunk.lines" [class.added]="line.type === 'added'" [class.removed]="line.type === 'removed'" [class.context]="line.type === 'context'">
+                    <span class="git-line-number">{{ line.old_line ?? '' }}</span>
+                    <span class="git-line-number">{{ line.new_line ?? '' }}</span>
+                    <span class="git-line-marker">{{ line.type === 'added' ? '+' : line.type === 'removed' ? '−' : ' ' }}</span>
+                    <code>{{ line.text }}</code>
+                  </div>
+                </div>
+              </article>
+              <p class="git-comparison-footnote">Git generates the diff; the AI explanation is separate. Added lines are present in the source branch and absent from the target snapshot. Review merge-base and commit history before treating every snapshot difference as an unmerged commit.</p>
+            </section>
           </div>
         </div>
 

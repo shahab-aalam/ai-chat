@@ -1,10 +1,14 @@
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
+
 from .config import SQLITE_PATH
+
 
 def now():
     return datetime.now(timezone.utc).isoformat()
+
 
 @contextmanager
 def connect():
@@ -16,6 +20,7 @@ def connect():
     finally:
         conn.close()
 
+
 def init_db():
     with connect() as db:
         db.executescript('''
@@ -26,6 +31,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS messages (
             id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
             role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL,
+            metadata TEXT,
             FOREIGN KEY(session_id) REFERENCES sessions(id)
         );
         CREATE TABLE IF NOT EXISTS documents (
@@ -33,15 +39,22 @@ def init_db():
             created_at TEXT NOT NULL, FOREIGN KEY(session_id) REFERENCES sessions(id)
         );
         ''')
+        # Backward-compatible migration for databases created before message metadata existed.
+        message_columns = {row["name"] for row in db.execute("PRAGMA table_info(messages)")}
+        if "metadata" not in message_columns:
+            db.execute("ALTER TABLE messages ADD COLUMN metadata TEXT")
+
 
 def create_session(session_id, title="New chat"):
     stamp = now()
     with connect() as db:
         db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)", (session_id, title, stamp, stamp))
 
+
 def list_sessions():
     with connect() as db:
         return [dict(r) for r in db.execute("SELECT * FROM sessions ORDER BY updated_at DESC")]
+
 
 def get_session(session_id):
     with connect() as db:
@@ -49,8 +62,14 @@ def get_session(session_id):
         if not row:
             return None
         messages = [dict(r) for r in db.execute(
-            "SELECT role, content, created_at FROM messages WHERE session_id=? ORDER BY id", (session_id,)
+            "SELECT role, content, created_at, metadata FROM messages WHERE session_id=? ORDER BY id", (session_id,)
         )]
+        for message in messages:
+            raw_metadata = message.get("metadata")
+            try:
+                message["metadata"] = json.loads(raw_metadata) if raw_metadata else None
+            except (TypeError, json.JSONDecodeError):
+                message["metadata"] = None
         docs = [dict(r) for r in db.execute(
             "SELECT id, filename, created_at FROM documents WHERE session_id=? ORDER BY created_at", (session_id,)
         )]
@@ -59,11 +78,13 @@ def get_session(session_id):
         result["documents"] = docs
         return result
 
+
 def update_session_title(session_id, title):
     with connect() as db:
         db.execute("UPDATE sessions SET title=?, updated_at=? WHERE id=?", (title, now(), session_id))
 
-def add_message(session_id, role, content):
+
+def add_message(session_id, role, content, metadata=None):
     with connect() as db:
         if role == "user":
             row = db.execute("SELECT title FROM sessions WHERE id=?", (session_id,)).fetchone()
@@ -74,14 +95,17 @@ def add_message(session_id, role, content):
                 clean = " ".join(content.strip().split())
                 new_title = (clean[:42] + "...") if len(clean) > 42 else (clean or "New chat")
                 db.execute("UPDATE sessions SET title=? WHERE id=?", (new_title, session_id))
-        db.execute("INSERT INTO messages(session_id, role, content, created_at) VALUES (?, ?, ?, ?)",
-                   (session_id, role, content, now()))
+        serialized_metadata = json.dumps(metadata, ensure_ascii=False) if metadata is not None else None
+        db.execute("INSERT INTO messages(session_id, role, content, created_at, metadata) VALUES (?, ?, ?, ?, ?)",
+                   (session_id, role, content, now(), serialized_metadata))
         db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (now(), session_id))
+
 
 def add_document(session_id, document_id, filename):
     with connect() as db:
         db.execute("INSERT INTO documents VALUES (?, ?, ?, ?)", (document_id, session_id, filename, now()))
         db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (now(), session_id))
+
 
 def get_document(session_id, document_id):
     with connect() as db:
@@ -91,10 +115,12 @@ def get_document(session_id, document_id):
         ).fetchone()
         return dict(row) if row else None
 
+
 def delete_document_record(session_id, document_id):
     with connect() as db:
         db.execute("DELETE FROM documents WHERE id=? AND session_id=?", (document_id, session_id))
         db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (now(), session_id))
+
 
 def delete_session(session_id):
     with connect() as db:

@@ -6,3 +6,5 @@ data/
 chroma_db/
 uploads/*
 !uploads/.gitkeep
+
+git-cache/

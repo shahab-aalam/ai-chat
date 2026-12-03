@@ -24,6 +24,27 @@ class ToolRoutingTests(unittest.TestCase):
     def test_git_status_selects_repository(self):
         self.assertEqual(select_tool_servers("Show me the current git status"), {"repository"})
 
+    def test_branch_and_latest_commit_question_selects_repository(self):
+        self.assertEqual(
+            select_tool_servers("What branch am I on, and what is the latest commit?"),
+            {"repository"},
+        )
+
+    def test_read_repository_file_selects_repository(self):
+        self.assertEqual(
+            select_tool_servers("Read the repository file backend/app/config.py"),
+            {"repository"},
+        )
+
+    def test_read_file_path_selects_repository(self):
+        self.assertEqual(select_tool_servers("Read backend/app/config.py"), {"repository"})
+
+    def test_show_repo_file_selects_repository(self):
+        self.assertEqual(
+            select_tool_servers("Show me backend/app/config.py from the repo"),
+            {"repository"},
+        )
+
     def test_country_mention_in_general_question_does_not_select_countries(self):
         self.assertEqual(select_tool_servers("Explain the history of Japan"), set())
 
@@ -32,6 +53,13 @@ class ToolRoutingTests(unittest.TestCase):
 
     def test_calculator_and_repository_can_coexist(self):
         self.assertEqual(select_tool_servers("Compare the documented formula with the code and calculate 12 * 5"), {"calculator", "repository"})
+
+    def test_remote_git_branch_comparison_routes_to_repository(self):
+        self.assertEqual(select_tool_servers("Compare remote GitHub branches feature/a and develop and show full code diff"), {"repository"})
+
+    def test_branch_code_missing_from_target_routes_to_repository(self):
+        self.assertEqual(select_tool_servers("Which code in branch feature/hydraulics does not yet exist in develop?"), {"repository"})
+
 
 
 if __name__ == "__main__":

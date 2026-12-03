@@ -4,11 +4,13 @@ from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP("countries")
 API_URL = os.getenv("REST_COUNTRIES_API_URL", "https://api.restcountries.com/countries/v5")
-API_KEY = os.getenv("REST_COUNTRIES_API_KEY", "rc_live_demo")
+API_KEY = os.getenv("REST_COUNTRIES_API_KEY", "")
 
 @mcp.tool()
 async def country_information(country: str) -> dict:
     """Look up a country by name or ISO alpha-2/alpha-3 code using REST Countries API v5."""
+    if not API_KEY:
+        return {"error": "REST_COUNTRIES_API_KEY is not configured in backend/.env."}
     headers = {"Authorization": f"Bearer {API_KEY}"}
     params = {
         "q": country,

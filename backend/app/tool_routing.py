@@ -43,12 +43,27 @@ def select_tool_servers(question: str) -> set[str]:
         "compare the uploaded document with the repository",
     )
     explicit_git_intents = (
-        "git status", "current branch", "latest commits", "recent commits",
+        "git status", "current branch", "branch am i on", "what branch",
+        "remote branches", "github repository", "github repo", "github branches", "compare remote", "compare remote branches",
+        "branch a", "branch b", "not merged", "not yet merged", "missing from",
+        "code differences", "complete diff", "full diff", "branch comparison", "compare branch", "branch differences",
+        "latest commit", "latest commits", "recent commit", "recent commits",
         "commit history", "file history", "search the code", "search code",
         "find in the repository", "read repository file", "compare branches",
         "changes between branches", "working tree changes", "modified files in git",
     )
-    if any(term in q for term in traceability_intents + explicit_git_intents):
+    file_read_intent = re.search(
+        r"\b(?:read|open|show|display|view)\b.*"
+        r"\b[\w.-]+(?:[\\/][\w.-]+)*\.[a-z0-9]{1,12}\b",
+        q,
+    )
+    branch_diff_intent = (
+        "branch" in q
+        and any(term in q for term in ("compare", "difference", "changes", "which code", "what code", "show"))
+        and any(term in q for term in ("not yet", "not merged", "missing", "different", "absent", "not present", "not exist", "ahead", "behind"))
+    )
+    if (any(term in q for term in traceability_intents + explicit_git_intents)
+            or file_read_intent or branch_diff_intent):
         selected.add("repository")
 
     # A general comparison is a cross-source request when the user explicitly names both docs and code/repo.
