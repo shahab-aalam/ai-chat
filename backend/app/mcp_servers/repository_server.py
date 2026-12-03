@@ -2,7 +2,7 @@
 
 Remote mode uses one explicitly configured GitHub repository. Authentication is
 provided by Git's configured credential helper (for example Git Credential
-Manager after `gh auth setup-git`); credentials are never stored by this server.
+Manager after `gh auth setup-git`); credentials areee never stored by this server.
 """
 from __future__ import annotations
 
