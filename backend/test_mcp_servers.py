@@ -57,6 +57,9 @@ async def main():
                     "repository__get_repository_status", "repository__search_code",
                     "repository__read_repository_file", "repository__get_file_history",
                     "repository__compare_branches",
+                    "repository__fetch_remote_repository",
+                    "repository__list_remote_branches",
+                    "repository__compare_remote_branches",
                 }
                 missing = expected - names
                 if missing:

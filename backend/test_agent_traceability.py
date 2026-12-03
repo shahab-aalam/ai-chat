@@ -111,6 +111,44 @@ class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
         gateway_class.assert_not_called()
         self.assertEqual(result["available_tool_servers"], [])
 
+    async def test_remote_diff_is_preserved_for_frontend_and_compacted_for_model(self):
+        class FakeResponse:
+            def __init__(self, payload): self.payload = payload
+            def raise_for_status(self): return None
+            def json(self): return self.payload
+
+        class FakeHttpClient:
+            responses = [
+                FakeResponse({"message": {"role": "assistant", "content": "", "tool_calls": [
+                    {"function": {"name": "repository__compare_remote_branches", "arguments": {"source_branch": "feature/a", "target_branch": "develop"}}}
+                ]}}),
+                FakeResponse({"message": {"role": "assistant", "content": "The source branch has one file change."}}),
+            ]
+            def __init__(self, *args, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, *args, **kwargs): return self.responses.pop(0)
+
+        class Gateway:
+            def __init__(self): self.structured_results = []
+            async def call(self, name, arguments):
+                return {"source_branch": "feature/a", "target_branch": "develop", "files": [
+                    {"path": "src/a.py", "change_type": "modified", "binary": False,
+                     "additions": 1, "deletions": 0, "diff": "FULL_AUTHORITATIVE_PATCH", "hunks": []}
+                ], "complete": True}
+
+        gateway = Gateway()
+        tools = [{"type": "function", "function": {"name": "repository__compare_remote_branches", "parameters": {}}}]
+        messages = [{"role": "system", "content": "test"}]
+        with patch.object(agent.httpx, "AsyncClient", FakeHttpClient):
+            answer = await agent._run_model_loop(messages, tools, gateway)
+        self.assertIn("one file change", answer)
+        self.assertEqual(len(gateway.structured_results), 1)
+        self.assertIn("FULL_AUTHORITATIVE_PATCH", gateway.structured_results[0]["result"]["files"][0]["diff"])
+        model_tool_message = next(m for m in messages if m.get("role") == "tool")
+        self.assertNotIn("FULL_AUTHORITATIVE_PATCH", model_tool_message["content"])
+
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

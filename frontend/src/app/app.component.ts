@@ -6,6 +6,8 @@ interface ChatMessage {
   content: string;
   sources?: string[];
   tools?: string[];
+  gitComparison?: any;
+  metadata?: any;
 }
 
 interface SessionDocument {
@@ -88,7 +90,10 @@ export class AppComponent implements OnInit, AfterViewChecked {
     this.http.get<ChatSession>(`${this.api}/api/sessions/${s.id}`).subscribe({
       next: full => {
         this.activeSession = full;
-        this.messages = full.messages || [];
+        this.messages = (full.messages || []).map((message: any) => ({
+          ...message,
+          gitComparison: message.metadata?.git_comparison || undefined
+        }));
         this.documents = full.documents || [];
         this.status = '';
         this.shouldScroll = true;
@@ -155,7 +160,8 @@ export class AppComponent implements OnInit, AfterViewChecked {
           role: 'assistant',
           content: result.answer,
           sources: uniqueSources,
-          tools: result.tools_used || []
+          tools: result.tools_used || [],
+          gitComparison: result.git_comparison || undefined
         });
 
         const details: string[] = [];

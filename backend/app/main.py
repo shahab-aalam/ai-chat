@@ -18,7 +18,7 @@ logging.basicConfig(level=logging.INFO,
                     datefmt="%H:%M:%S", force=True)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Llama 3.2 RAG + MCP Repository Traceability POC", version="1.3.0")
+app = FastAPI(title="Llama 3.2 RAG + MCP Repository Traceability POC", version="1.4.0")
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS,
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 

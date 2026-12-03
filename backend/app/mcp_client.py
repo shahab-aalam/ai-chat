@@ -31,6 +31,7 @@ class MCPToolGateway:
         self.sessions: dict[str, ClientSession] = {}
         self.tool_routes: dict[str, tuple[str, str]] = {}
         self.discovered_tools: dict[str, dict[str, Any]] = {}
+        self.structured_results: list[dict[str, Any]] = []
 
     def _server_parameters(self, server_name: str) -> StdioServerParameters:
         env = os.environ.copy()
