@@ -106,6 +106,10 @@
                   {{ comparison.complete ? 'Complete diff' : 'Some diffs need review' }}
                 </span>
               </div>
+              <div class="git-diff-direction">
+                <span><b class="direction-add">+</b> Present in <strong>{{ comparison.source_branch }}</strong>, missing from {{ comparison.target_branch }}</span>
+                <span><b class="direction-remove">−</b> Present only in {{ comparison.target_branch }}</span>
+              </div>
               <div class="git-commit-identifiers">
                 <span>Source commit <code>{{ comparison.source_commit | slice:0:12 }}</code></span>
                 <span>Target commit <code>{{ comparison.target_commit | slice:0:12 }}</code></span>
@@ -138,6 +142,10 @@
                 </div>
                 <div class="git-binary-info" *ngIf="file.binary">Binary content is not rendered as code. SHA and file-size metadata are shown above.</div>
                 <div class="git-diff-warning" *ngIf="file.diff_truncated">{{ file.diff_note || 'Diff was truncated by a safety limit.' }}</div>
+                <div class="git-line-labels" *ngIf="file.hunks?.length">
+                  <span>Target: {{ comparison.target_branch }}</span>
+                  <span>Source: {{ comparison.source_branch }}</span>
+                </div>
                 <div class="git-hunk" *ngFor="let hunk of file.hunks">
                   <div class="git-hunk-heading">{{ hunk.header }}</div>
                   <div class="git-code-line" *ngFor="let line of hunk.lines" [class.added]="line.type === 'added'" [class.removed]="line.type === 'removed'" [class.context]="line.type === 'context'">
@@ -164,6 +172,7 @@
             <div class="thinking-dots">
               <span></span><span></span><span></span>
             </div>
+            <span class="thinking-label">{{ busyMessage }}</span>
           </div>
         </div>
       </div>

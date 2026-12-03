@@ -162,8 +162,8 @@ The Repository Intelligence MCP now also supports one configured remote GitHub r
 
 New remote MCP tools:
 - `fetch_remote_repository`: clone once and fetch/prune configured remote refs.
-- `list_remote_branches`: fetch and list remote branches.
-- `compare_remote_branches`: return source-only commits, commit SHAs, merge base, changed-file metadata, complete text-file hunks with old/new line numbers, and binary-file metadata.
+- `list_remote_branches`: list remote branch names with `git ls-remote`, without cloning repository history.
+- `compare_remote_branches`: fetch only the named source/target branches and return source-only commits, commit SHAs, merge base, changed-file metadata, complete text-file hunks with old/new line numbers, and binary-file metadata.
 
 The Angular chat renders the structured Git diff directly. Llama 3.2 receives only a compact summary, not the complete patch, so it cannot silently rewrite or omit diff lines. The backend returns the full structured diff separately as `git_comparison`, and persists it as message metadata in SQLite so reopening the chat restores the diff panel.
 

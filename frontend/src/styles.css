@@ -388,6 +388,7 @@ body {
 
 .thinking-dots span:nth-child(1) { animation-delay: -0.32s; }
 .thinking-dots span:nth-child(2) { animation-delay: -0.16s; }
+.thinking-label { color: var(--text-secondary); font-size: 13px; }
 
 @keyframes bounceDot {
   0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
@@ -678,6 +679,9 @@ textarea {
 }
 .git-comparison-heading h3 { margin: 0 0 4px; font-size: 15px; }
 .git-comparison-heading p { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.git-diff-direction { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 16px; border-bottom: 1px solid var(--border-light); color: var(--text-secondary); font-size: 11px; }
+.direction-add { color: #16803d; font-size: 14px; }
+.direction-remove { color: #c43131; font-size: 14px; }
 .git-complete, .git-incomplete, .git-binary-tag {
   font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 999px;
   background: #e8f7ee; color: #16743b; white-space: nowrap;
@@ -703,6 +707,8 @@ textarea {
 .git-diff-warning { background: #fff3dc; color: #805400; }
 .git-hunk { margin: 0 10px 10px; border: 1px solid #e6e8eb; border-radius: 7px; overflow: hidden; }
 .git-hunk-heading { padding: 6px 10px; background: #f2f5f9; color: #52647b; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.git-line-labels { display: grid; grid-template-columns: 42px 42px; gap: 0; padding: 4px 6px 2px; color: var(--text-muted); font-size: 9px; text-align: right; }
+.git-line-labels span { overflow: hidden; white-space: nowrap; }
 .git-code-line { display: grid; grid-template-columns: 42px 42px 18px minmax(0, 1fr); align-items: start; min-height: 21px; padding: 1px 6px; font: 11px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .git-code-line code { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .git-line-number { color: #9299a3; text-align: right; padding-right: 7px; user-select: none; }

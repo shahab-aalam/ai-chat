@@ -6,9 +6,12 @@ Manager after `gh auth setup-git`); credentials areee never stored by this serve
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -16,6 +19,7 @@ from urllib.parse import urlparse
 from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP("repository-intelligence")
+logger = logging.getLogger(__name__)
 SERVER_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_ROOT = SERVER_DIR.parent
 MAX_FILE_BYTES = 2_000_000
@@ -33,12 +37,20 @@ def repository_root() -> Path:
 def _run_git_at(cwd: Path, *args: str, timeout: int = 30, binary: bool = False):
     if not cwd.exists() or not cwd.is_dir():
         raise ValueError(f"Git directory does not exist: {cwd}")
-    result = subprocess.run(
-        ["git", *args], cwd=str(cwd), stdin=subprocess.DEVNULL,
-        capture_output=True, text=not binary,
-        encoding=None if binary else "utf-8",
-        errors=None if binary else "replace", timeout=timeout, check=False,
-    )
+    git_dir = ["--git-dir", str(cwd)] if (cwd / "HEAD").is_file() and (cwd / "objects").is_dir() else []
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GCM_INTERACTIVE"] = "never"
+    try:
+        result = subprocess.run(
+            ["git", *git_dir, *args], cwd=str(cwd), stdin=subprocess.DEVNULL,
+            capture_output=True, text=not binary,
+            encoding=None if binary else "utf-8",
+            errors=None if binary else "replace", timeout=timeout, check=False,
+            env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError(f"Git command timed out after {timeout} seconds.") from exc
     if result.returncode != 0:
         detail = result.stderr if binary else (result.stderr or result.stdout)
         if isinstance(detail, bytes):
@@ -104,24 +116,85 @@ def _remote_repo_dir() -> Path:
     return cache / "github-remote.git"
 
 
-def _ensure_remote_fetched() -> dict[str, str]:
+def _is_empty_clone_scaffold(repo: Path) -> bool:
+    expected_directories = {
+        ("hooks",), ("info",), ("objects",), ("objects", "info"),
+        ("objects", "pack"), ("refs",), ("refs", "heads"),
+        ("refs", "remotes"), ("refs", "remotes", "origin"), ("refs", "tags"),
+    }
+    actual_directories = set()
+    for path in repo.rglob("*"):
+        if path.is_symlink() or not path.is_dir():
+            return False
+        actual_directories.add(path.relative_to(repo).parts)
+    return actual_directories == expected_directories
+
+
+def _ensure_remote_fetched(branches: list[str] | None = None) -> dict[str, str]:
     url = _remote_url()
     cache = _remote_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
     repo = _remote_repo_dir()
-    if not (repo / "HEAD").exists():
-        _run_git_at(cache, "clone", "--bare", "--origin", "origin", url, str(repo), timeout=120)
+    if repo.exists():
+        if not repo.is_dir():
+            raise ValueError(f"Remote cache path exists but is not a directory: {repo}")
+        if not (repo / "HEAD").exists():
+            if any(repo.iterdir()) and not _is_empty_clone_scaffold(repo):
+                raise ValueError(
+                    f"Remote cache path exists but is not a Git repository: {repo}. "
+                    "Move the existing folder or configure GIT_CACHE_DIR to use an empty location."
+                )
+            _run_git_at(cache, "init", "--bare", str(repo))
+            _run_git_at(repo, "remote", "add", "origin", url)
+        else:
+            is_bare = _run_git_at(repo, "rev-parse", "--is-bare-repository").strip()
+            if is_bare != "true":
+                raise ValueError(
+                    f"Remote cache path is not a bare Git repository: {repo}. "
+                    "Move the existing folder or configure GIT_CACHE_DIR to use an empty location."
+                )
+            configured_url = _run_git_at(repo, "remote", "get-url", "origin").strip()
+            if configured_url != url:
+                raise ValueError("The cached remote repository URL differs from GIT_REMOTE_URL. Remove the git-cache/github-remote.git folder before changing repositories.")
     else:
-        configured_url = _run_git_at(repo, "remote", "get-url", "origin").strip()
-        if configured_url != url:
-            raise ValueError("The cached remote repository URL differs from GIT_REMOTE_URL. Remove the git-cache/github-remote.git folder before changing repositories.")
-    _run_git_at(repo, "fetch", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*", timeout=120)
-    head = _run_git_at(repo, "rev-parse", "--verify", "refs/remotes/origin/HEAD", timeout=10).strip() if _remote_head_exists(repo) else ""
+        _run_git_at(cache, "init", "--bare", str(repo))
+        _run_git_at(repo, "remote", "add", "origin", url)
+    if branches is None:
+        refspecs = ["+refs/heads/*:refs/remotes/origin/*"]
+        fetch_args = ["fetch", "--prune", "origin", *refspecs]
+    else:
+        refspecs = [
+            f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
+            for branch in dict.fromkeys(branches)
+        ]
+        fetch_args = ["fetch", "origin", *refspecs]
+    logger.info("REMOTE FETCH START | scope=%s", "all branches" if branches is None else ",".join(branches))
+    fetch_started = time.perf_counter()
+    try:
+        _run_git_at(repo, *fetch_args, timeout=120)
+    except Exception:
+        logger.exception("REMOTE FETCH FAILED | elapsed=%.2fs", time.perf_counter() - fetch_started)
+        raise
+    logger.info("REMOTE FETCH COMPLETE | elapsed=%.2fs", time.perf_counter() - fetch_started)
+    logger.info("REMOTE FETCH HEAD CHECK START")
+    head_exists = _remote_head_exists(repo)
+    head = _run_git_at(repo, "rev-parse", "--verify", "refs/remotes/origin/HEAD", timeout=10).strip() if head_exists else ""
+    logger.info("REMOTE FETCH READY | default_head=%s", bool(head))
     return {"repository_url": url, "git_dir": str(repo), "remote_head": head}
 
 
 def _remote_head_exists(repo: Path) -> bool:
-    result = subprocess.run(["git", "rev-parse", "--verify", "refs/remotes/origin/HEAD"], cwd=str(repo), capture_output=True, text=True)
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GCM_INTERACTIVE"] = "never"
+    try:
+        result = subprocess.run(
+            ["git", "--git-dir", str(repo), "rev-parse", "--verify", "refs/remotes/origin/HEAD"],
+            cwd=str(repo), stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            timeout=10, env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError("Git remote default-branch lookup timed out after 10 seconds.") from exc
     return result.returncode == 0
 
 
@@ -135,7 +208,10 @@ def _remote_branch_ref(branch: str) -> str:
 
 
 def _blob_metadata(repo: Path, ref: str, path: str) -> dict[str, Any] | None:
-    result = subprocess.run(["git", "rev-parse", "--verify", f"{ref}:{path}"], cwd=str(repo), capture_output=True, text=True)
+    result = subprocess.run(
+        ["git", "--git-dir", str(repo), "rev-parse", "--verify", f"{ref}:{path}"],
+        cwd=str(repo), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
+    )
     if result.returncode:
         return None
     sha = result.stdout.strip()
@@ -144,7 +220,10 @@ def _blob_metadata(repo: Path, ref: str, path: str) -> dict[str, Any] | None:
 
 
 def _line_count(repo: Path, ref: str, path: str) -> int | None:
-    result = subprocess.run(["git", "show", f"{ref}:{path}"], cwd=str(repo), capture_output=True)
+    result = subprocess.run(
+        ["git", "--git-dir", str(repo), "show", f"{ref}:{path}"],
+        cwd=str(repo), stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+    )
     if result.returncode:
         return None
     return len(result.stdout.splitlines())
@@ -344,8 +423,20 @@ def fetch_remote_repository() -> dict[str, Any]:
 
 @mcp.tool()
 def list_remote_branches() -> dict[str, Any]:
-    """Fetch the configured GitHub repository and list its current remote branches."""
-    return fetch_remote_repository()
+    """List remote branch names without cloning or downloading repository history."""
+    try:
+        url = _remote_url()
+        output = _run_git_at(
+            SERVER_DIR, "ls-remote", "--heads", url, timeout=30
+        )
+        branches = []
+        for line in output.splitlines():
+            fields = line.split("\t", 1)
+            if len(fields) == 2 and fields[1].startswith("refs/heads/"):
+                branches.append(fields[1][len("refs/heads/"):])
+        return {"repository_url": url, "branches": sorted(branches)}
+    except Exception as exc:
+        return {"error": str(exc)}
 
 
 @mcp.tool()
@@ -355,23 +446,36 @@ def compare_remote_branches(source_branch: str, target_branch: str) -> dict[str,
     Additions are lines present in source_branch but absent from target_branch. The result
     includes old/new line numbers, per-file blob metadata, and binary-file metadata.
     """
+    started = time.perf_counter()
+    phase = "validate branches"
     try:
-        fetched = _ensure_remote_fetched()
+        logger.info("REMOTE COMPARE START | source=%s target=%s", source_branch, target_branch)
+        source_branch = _validate_ref(source_branch, "source branch")
+        target_branch = _validate_ref(target_branch, "target branch")
+        _run_git_at(SERVER_DIR, "check-ref-format", "--branch", source_branch)
+        _run_git_at(SERVER_DIR, "check-ref-format", "--branch", target_branch)
+        phase = "fetch selected branches"
+        fetched = _ensure_remote_fetched([source_branch, target_branch])
         repo = _remote_repo_dir()
+        phase = "resolve branch refs"
         source_ref = _remote_branch_ref(source_branch)
         target_ref = _remote_branch_ref(target_branch)
+        logger.info("REMOTE COMPARE REFS RESOLVED")
         source_sha = _run_git_at(repo, "rev-parse", source_ref).strip()
         target_sha = _run_git_at(repo, "rev-parse", target_ref).strip()
+        phase = "calculate commit history"
         merge_base = _run_git_at(repo, "merge-base", target_ref, source_ref).strip()
         counts = _run_git_at(repo, "rev-list", "--left-right", "--count", f"{target_ref}...{source_ref}").split()
         behind, ahead = (int(counts[0]), int(counts[1]))
         log = _run_git_at(repo, "log", "--right-only", "--cherry-pick",
                           "--format=%H%x09%an%x09%aI%x09%s", f"{target_ref}...{source_ref}")
+        logger.info("REMOTE COMPARE HISTORY COMPLETE | source_only_commits=%d", len(log.splitlines()))
         commits = []
         for line in log.splitlines():
             parts = line.split("\t", 3)
             if len(parts) == 4:
                 commits.append({"sha": parts[0], "author": parts[1], "date": parts[2], "message": parts[3]})
+        phase = "enumerate changed files"
         names = _run_git_at(repo, "diff", "--name-status", "-z", "--no-renames", target_ref, source_ref)
         fields = names.split("\0")
         file_pairs = []
@@ -382,9 +486,13 @@ def compare_remote_branches(source_branch: str, target_branch: str) -> dict[str,
             index += 2
             if status and path:
                 file_pairs.append((status[0], path))
+        logger.info("REMOTE COMPARE FILES | count=%d", len(file_pairs))
         files = []
         total_bytes = 0
-        for status, path in file_pairs:
+        phase = "build file diffs"
+        for index, (status, path) in enumerate(file_pairs, start=1):
+            file_started = time.perf_counter()
+            logger.info("REMOTE DIFF FILE START | index=%d total=%d status=%s", index, len(file_pairs), status)
             include_diff = total_bytes < MAX_TOTAL_DIFF_BYTES
             item = _file_diff(repo, source_ref, target_ref, status, path, include_diff=include_diff)
             patch_bytes = int(item.get("diff_size_bytes", 0))
@@ -396,6 +504,11 @@ def compare_remote_branches(source_branch: str, target_branch: str) -> dict[str,
             else:
                 total_bytes += patch_bytes
             files.append(item)
+            logger.info("REMOTE DIFF FILE COMPLETE | index=%d total=%d elapsed=%.2fs truncated=%s",
+                        index, len(file_pairs), time.perf_counter() - file_started,
+                        item.get("diff_truncated", False))
+        logger.info("REMOTE COMPARE COMPLETE | source=%s target=%s files=%d elapsed=%.2fs",
+                    source_branch, target_branch, len(files), time.perf_counter() - started)
         return {
             "repository_url": fetched["repository_url"],
             "source_branch": source_branch, "target_branch": target_branch,
@@ -413,8 +526,17 @@ def compare_remote_branches(source_branch: str, target_branch: str) -> dict[str,
             "comparison_direction": "target -> source; added lines exist in source and are absent from target",
         }
     except Exception as exc:
+        logger.exception("REMOTE COMPARE FAILED | source=%s target=%s phase=%s elapsed=%.2fs",
+                         source_branch, target_branch, phase, time.perf_counter() - started)
         return {"error": str(exc), "source_branch": source_branch, "target_branch": target_branch}
 
 
 if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+        datefmt="%H:%M:%S",
+        stream=sys.stderr,
+        force=True,
+    )
     mcp.run(transport="stdio")

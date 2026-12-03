@@ -100,6 +100,34 @@ class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer, "JWT implementation found in auth.py.")
         self.assertEqual(gateway.called, [("repository__search_code", {"query": "JWT"})])
 
+    async def test_model_loop_reports_tool_error_without_follow_up_generation(self):
+        class FakeResponse:
+            def raise_for_status(self): return None
+            def json(self):
+                return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                    {"function": {"name": "repository__list_remote_branches", "arguments": {}}}
+                ]}}
+
+        class FakeHttpClient:
+            calls = 0
+            def __init__(self, *args, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, *args, **kwargs):
+                type(self).calls += 1
+                return FakeResponse()
+
+        class Gateway:
+            async def call(self, name, arguments):
+                return {"error": "remote cache needs repair"}
+
+        tools = [{"type": "function", "function": {"name": "repository__list_remote_branches", "parameters": {}}}]
+        with patch.object(agent.httpx, "AsyncClient", FakeHttpClient):
+            answer = await agent._run_model_loop([{"role": "system", "content": "test"}], tools, Gateway())
+
+        self.assertEqual(answer, "I couldn't complete the requested operation: remote cache needs repair")
+        self.assertEqual(FakeHttpClient.calls, 1)
+
     async def test_general_question_does_not_start_any_mcp_gateway(self):
         fake_session = {"messages": [{"role": "user", "content": "Explain what an API is."}]}
         with patch.object(agent, "get_session", return_value=fake_session), \

@@ -38,6 +38,7 @@ export class AppComponent implements OnInit, AfterViewChecked {
   documents: SessionDocument[] = [];
   input = '';
   busy = false;
+  busyMessage = 'Thinking...';
   uploading = false;
   uploadingFileName = '';
   deletingDocIds = new Set<string>();
@@ -144,6 +145,9 @@ export class AppComponent implements OnInit, AfterViewChecked {
     this.input = '';
     this.messages.push({ role: 'user', content: text });
     this.busy = true;
+    this.busyMessage = /compare|comparison|difference|diff/i.test(text)
+      ? 'Comparing remote branches and preparing line-by-line changes...'
+      : 'Thinking...';
     this.shouldScroll = true;
 
     this.http.post<any>(`${this.api}/api/chat`, {
@@ -184,6 +188,7 @@ export class AppComponent implements OnInit, AfterViewChecked {
 
         this.status = details.join(' · ');
         this.busy = false;
+        this.busyMessage = 'Thinking...';
         this.shouldScroll = true;
         this.loadSessions();
       },
@@ -193,6 +198,7 @@ export class AppComponent implements OnInit, AfterViewChecked {
           content: err.error?.detail || 'Request failed. Please check the backend connection.'
         });
         this.busy = false;
+        this.busyMessage = 'Thinking...';
         this.shouldScroll = true;
       }
     });

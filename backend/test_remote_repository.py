@@ -58,12 +58,45 @@ class RemoteRepositoryTests(unittest.TestCase):
                 os.environ[key] = value
         self.temp.cleanup()
 
-    def test_remote_fetch_and_branch_listing(self):
+    def test_remote_branch_listing_does_not_clone_repository(self):
         result = repo.list_remote_branches()
         self.assertNotIn("error", result)
         self.assertIn("main", result["branches"])
         self.assertIn("feature/calculation", result["branches"])
+        self.assertFalse((self.cache / "github-remote.git").exists())
+
+    def test_fetch_remote_repository_clones_and_lists_branches(self):
+        result = repo.fetch_remote_repository()
+        self.assertNotIn("error", result)
+        self.assertIn("main", result["branches"])
+        self.assertIn("feature/calculation", result["branches"])
         self.assertTrue((self.cache / "github-remote.git" / "HEAD").exists())
+
+    def test_existing_non_repository_cache_path_returns_actionable_error(self):
+        cache_repo = self.cache / "github-remote.git"
+        cache_repo.mkdir(parents=True)
+        marker = cache_repo / "keep.txt"
+        marker.write_text("preserve existing contents", encoding="utf-8")
+
+        result = repo.fetch_remote_repository()
+
+        self.assertIn("error", result)
+        self.assertIn("Move the existing folder", result["error"])
+        self.assertEqual(marker.read_text(encoding="utf-8"), "preserve existing contents")
+
+    def test_empty_interrupted_clone_scaffold_is_recovered(self):
+        cache_repo = self.cache / "github-remote.git"
+        for relative in (
+            "hooks", "info", "objects", "objects/info", "objects/pack",
+            "refs", "refs/heads", "refs/remotes", "refs/remotes/origin", "refs/tags",
+        ):
+            (cache_repo / relative).mkdir(parents=True, exist_ok=True)
+
+        result = repo.fetch_remote_repository()
+
+        self.assertNotIn("error", result)
+        self.assertIn("main", result["branches"])
+        self.assertTrue((cache_repo / "HEAD").exists())
 
     def test_remote_comparison_returns_full_diff_and_line_numbers(self):
         result = repo.compare_remote_branches("feature/calculation", "main")
@@ -86,6 +119,33 @@ class RemoteRepositoryTests(unittest.TestCase):
         self.assertIsNone(files["diagram.png"]["diff"])
         self.assertEqual(files["new_module.py"]["change_type"], "added")
         self.assertTrue(result["complete"])
+
+    def test_comparison_fetches_only_requested_branches(self):
+        git(self.work, "checkout", "-b", "unrelated")
+        (self.work / "unrelated.txt").write_text("not part of this comparison\n", encoding="utf-8")
+        git(self.work, "add", "unrelated.txt")
+        git(self.work, "commit", "-m", "Add unrelated branch")
+        git(self.work, "push", "-u", "origin", "unrelated")
+
+        result = repo.compare_remote_branches("main", "feature/calculation")
+
+        self.assertNotIn("error", result)
+        fetched = repo._run_git_at(
+            self.cache / "github-remote.git",
+            "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin",
+        )
+        self.assertEqual(set(fetched.splitlines()), {"main", "feature/calculation"})
+
+    def test_main_as_source_marks_main_only_lines_as_additions(self):
+        result = repo.compare_remote_branches("main", "feature/calculation")
+
+        self.assertNotIn("error", result)
+        service = next(item for item in result["files"] if item["path"] == "service.py")
+        added_lines = [
+            line for hunk in service["hunks"] for line in hunk["lines"]
+            if line["type"] == "added"
+        ]
+        self.assertTrue(any(line["text"] == "def calculate(value):" for line in added_lines))
 
     def test_invalid_remote_url_rejected_without_network_access(self):
         os.environ["GIT_REMOTE_URL"] = "https://example.com/owner/repo.git"

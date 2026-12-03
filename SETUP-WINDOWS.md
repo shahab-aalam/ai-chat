@@ -148,7 +148,11 @@ GIT_REMOTE_URL=https://github.com/OWNER/REPOSITORY.git
 GIT_CACHE_DIR=./git-cache
 ```
 
-`GIT_CACHE_DIR` is relative to the backend folder. The first fetch creates `backend/git-cache/github-remote.git`; subsequent requests fetch/prune remote branches in that bare cache. The cache is ignored by Git and can be deleted to force a fresh clone. The server is read-only: it fetches objects but does not push, commit, checkout, merge, or modify remote branches.
+`GIT_CACHE_DIR` is relative to the backend folder. Explicit fetches and branch comparisons use `backend/git-cache/github-remote.git`; the cache is initialized on first use. Explicit fetches update all branches, while comparisons fetch only the two named branches. Listing branch names uses `git ls-remote` and does not download repository history. The cache is ignored by Git and can be deleted to start fresh. The server is read-only: it fetches objects but does not push, commit, checkout, merge, or modify remote branches.
+
+If a previous clone left only the standard empty Git directory scaffold, the server initializes that scaffold and retries the fetch. If the destination contains any other files or folders and is not a valid bare repository, move it aside or set `GIT_CACHE_DIR` to a new empty directory. The server preserves that content and will not delete or overwrite it.
+
+Remote comparisons log `REMOTE COMPARE START`, fetch timing, changed-file count, per-file progress, and a failure phase to the backend terminal. These diagnostics do not include the repository URL or source contents. If a comparison stalls, capture the lines beginning with `REMOTE COMPARE START` through the latest `REMOTE ...` message.
 
 Do not put a username, password, or token in `GIT_REMOTE_URL`. Git uses the Windows Git Credential Manager / configured Git credential helper from your authenticated session.
 
