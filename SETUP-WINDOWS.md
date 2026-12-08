@@ -85,7 +85,7 @@ python -m unittest discover -v
 
 - Calculator and Countries MCP remain separate servers.
 - Countries still uses `https://api.restcountries.com/countries/v5` and your existing `.env` key.
-- Repository MCP is read-only and confines file reads to `GIT_REPOSITORY_ROOT`.
+- Repository inspection is read-only. The GitHub pull-request workflow can publish a generated branch and open a PR only after explicit user confirmation.
 - General questions do not start MCP processes.
 - The project does not include Brave Search or require a Brave API key.
 - Live RAG/LLM validation requires Ollama running with both configured models available.
@@ -102,7 +102,7 @@ You need only the following repository information:
 2. **Owner or organization:** the GitHub username or organization that owns the repository.
 3. **Repository name:** the exact repository name.
 4. **HTTPS clone URL:** for example, `https://github.com/OWNER/REPOSITORY.git`. Do not append a password, token, or other credential.
-5. **Repository permission:** the GitHub account used below must have at least read access to the private repository.
+5. **Repository permission:** read access is enough to compare branches. Creating a pull request also requires permission to push a branch and create pull requests in the repository.
 6. **Two branch names at comparison time:** source branch A and target branch B, for example `feature/hydraulics` and `develop`. These names are entered in the chat prompt; they are not secrets and do not need to be stored in `.env`.
 
 You do **not** need to provide a Google OAuth client ID, Google client secret, GitHub OAuth app client secret, or a Personal Access Token for the recommended local POC setup.
@@ -176,7 +176,13 @@ Create a chat and ask a question with the actual branch names, for example:
 
 The first request clones the remote repository and fetches branches; later requests fetch updates. The Angular response includes a structured comparison panel. Green lines are additions in source A relative to target B; red lines are removals from target B. Binary files are displayed as metadata, not as code.
 
-### 5. Test remote Git functionality
+### 5. Prepare a selective pull request in chat
+
+After a comparison, choose **Choose changes** in the comparison panel. Select complete files or individual hunks in modified text files, enter a title and optional description, and choose whether the PR should be a draft. The selections and draft are saved with the chat session.
+
+Choose **Preview selected changes** to apply the selected patch to a temporary checkout of the target commit. Review the resulting file list and change counts, then check the authorization box and choose **Confirm and create pull request**. The backend rechecks that both branches still match the comparison, creates a new branch from the target branch, pushes that branch, and opens a GitHub pull request. The source and target branches are not modified; this app does not merge the PR. Binary or truncated diffs cannot be selected, and a branch change requires a fresh comparison.
+
+### 6. Test remote Git functionality
 
 ```powershell
 cd path\to\project\backend
@@ -187,6 +193,8 @@ python test_mcp_servers.py
 ```
 
 `test_remote_repository.py` creates a temporary local bare Git remote and tests fetch, branch listing, commit comparison, text diffs, line numbers, added files, binary files, invalid URLs, and branch-name validation. It does not require GitHub credentials or network access. `test_mcp_servers.py` separately checks actual MCP stdio discovery and calls; it requires the MCP SDK installed from `requirements.txt`.
+
+`test_pr_workflow.py` uses a temporary bare Git remote and a mocked GitHub CLI response to verify selective hunk/file application, target-based previews, stale-branch rejection, explicit confirmation, persistence, and publishing without contacting GitHub.
 
 ### Comparison semantics and limits
 

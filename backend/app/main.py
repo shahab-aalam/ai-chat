@@ -1,17 +1,21 @@
 import logging
 import uuid
 from pathlib import Path
+from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from .config import CORS_ORIGINS, UPLOAD_DIR
 from .database import (
     init_db, create_session, list_sessions, get_session,
-    delete_session, add_document, get_document, delete_document_record
+    delete_session, add_document, get_document, delete_document_record,
+    list_pr_workflows
 )
 from .rag import index_document, delete_document
 from .agent import run_chat
 from .mcp_client import MCPToolGateway
+from . import pr_workflow
+from .mcp_servers.repository_server import compare_remote_branches
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
@@ -30,6 +34,19 @@ def startup():
 class ChatRequest(BaseModel):
     session_id: str
     message: str
+
+class PullRequestStart(BaseModel):
+    source_branch: str
+    target_branch: str
+
+class PullRequestSelection(BaseModel):
+    selection: dict
+    title: str
+    body: str = ""
+    draft: bool = False
+
+class PullRequestConfirmation(BaseModel):
+    confirmed: bool
 
 @app.get("/health")
 def health():
@@ -63,6 +80,74 @@ def remove_session(session_id: str):
         target.unlink(missing_ok=True)
     delete_session(session_id)
     return {"deleted": True}
+
+@app.get("/api/sessions/{session_id}/pull-requests/latest")
+def latest_pull_request_workflow(session_id: str):
+    if not get_session(session_id):
+        raise HTTPException(404, "Session not found")
+    workflows = list_pr_workflows(session_id)
+    return workflows[-1] if workflows else None
+
+@app.post("/api/sessions/{session_id}/pull-requests")
+async def start_pull_request_workflow(session_id: str, request: PullRequestStart):
+    if not get_session(session_id):
+        raise HTTPException(404, "Session not found")
+    try:
+        comparison = await run_in_threadpool(
+            compare_remote_branches, request.source_branch, request.target_branch
+        )
+        return pr_workflow.new_workflow(session_id, comparison)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        logger.exception("Could not start pull request workflow")
+        raise HTTPException(500, str(exc))
+
+@app.put("/api/sessions/{session_id}/pull-requests/{workflow_id}/selection")
+def save_pull_request_selection(
+    session_id: str, workflow_id: str, request: PullRequestSelection
+):
+    try:
+        return pr_workflow.save_selection(session_id, workflow_id, request.model_dump())
+    except ValueError as exc:
+        status = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status, str(exc))
+
+@app.post("/api/sessions/{session_id}/pull-requests/{workflow_id}/preview")
+def preview_pull_request(
+    session_id: str, workflow_id: str, request: PullRequestSelection
+):
+    try:
+        return pr_workflow.preview_workflow(session_id, workflow_id, request.model_dump())
+    except ValueError as exc:
+        status = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status, str(exc))
+
+@app.post("/api/sessions/{session_id}/pull-requests/{workflow_id}/create")
+async def create_pull_request(
+    session_id: str, workflow_id: str, request: PullRequestConfirmation
+):
+    try:
+        return await run_in_threadpool(
+            pr_workflow.create_pull_request,
+            session_id,
+            workflow_id,
+            confirmed=request.confirmed,
+        )
+    except ValueError as exc:
+        status = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status, str(exc))
+    except Exception as exc:
+        logger.exception("Pull request publication failed | workflow=%s", workflow_id)
+        raise HTTPException(502, str(exc))
+
+@app.post("/api/sessions/{session_id}/pull-requests/{workflow_id}/cancel")
+def cancel_pull_request_workflow(session_id: str, workflow_id: str):
+    try:
+        return pr_workflow.cancel_workflow(session_id, workflow_id)
+    except ValueError as exc:
+        status = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status, str(exc))
 
 @app.post("/api/sessions/{session_id}/documents")
 async def upload_document(session_id: str, file: UploadFile = File(...)):

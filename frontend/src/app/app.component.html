@@ -121,6 +121,135 @@
                 <div><strong>{{ comparison.additions }}</strong><span>Added lines</span></div>
                 <div><strong>{{ comparison.deletions }}</strong><span>Removed lines</span></div>
               </div>
+              <ng-container *ngIf="workflowForComparison(comparison) as prWorkflow; else startPullRequestPrompt">
+                <section class="pr-workflow" aria-label="GitHub pull request workflow">
+                  <div class="pr-workflow-heading">
+                    <div>
+                      <span class="pr-step-label">GITHUB PULL REQUEST</span>
+                      <h4>Choose exactly what to include</h4>
+                      <p>Selections are saved with this chat. The original source and target branches are not modified.</p>
+                    </div>
+                    <span class="pr-state" [class.pr-state-success]="prWorkflow.status === 'created'">
+                      {{ prWorkflow.status === 'preview_ready' ? 'Preview ready' : prWorkflow.status === 'created' ? 'Created' : prWorkflow.status === 'creating' ? 'Publishing…' : prWorkflow.status === 'failed' ? 'Needs attention' : 'Draft' }}
+                    </span>
+                  </div>
+                  <div class="pr-selection-guide" *ngIf="canSelectPullRequestChanges(prWorkflow)">
+                    <span><b>Whole file</b> includes every change in that file.</span>
+                    <span><b>Individual sections</b> includes only selected hunks from a modified text file.</span>
+                    <span>Added or deleted files can only be included whole. Binary or truncated diffs are unavailable for selection.</span>
+                  </div>
+                  <div class="pr-incomplete-note" *ngIf="!comparison.complete && canSelectPullRequestChanges(prWorkflow)">
+                    Some comparison diffs were truncated. Only files with a complete diff can be selected.
+                  </div>
+                  <div class="pr-file-selection" *ngIf="canSelectPullRequestChanges(prWorkflow)">
+                    <article class="pr-file-choice" *ngFor="let file of comparison.files">
+                      <label class="pr-file-toggle" *ngIf="!file.binary && !file.diff_truncated && file.diff">
+                        <input type="checkbox"
+                          [checked]="isWholeFileSelected(prWorkflow, file.path)"
+                          (change)="toggleWholeFile(prWorkflow, file.path, $event)">
+                        <span><strong>Include entire file</strong><small>{{ file.path }}</small></span>
+                      </label>
+                      <div class="pr-file-unavailable" *ngIf="file.binary || file.diff_truncated || !file.diff">
+                        <strong>{{ file.path }}</strong>
+                        <span>{{ file.binary ? 'Binary files cannot be included by this text-patch workflow.' : file.diff_note || 'A complete patch is not available for this file.' }}</span>
+                      </div>
+                      <ng-container *ngIf="file.change_type === 'modified' && file.hunks?.length && !file.binary && !file.diff_truncated">
+                        <div class="pr-hunk-choice" *ngFor="let hunk of file.hunks; let hunkIndex = index">
+                          <label>
+                            <input type="checkbox"
+                              [disabled]="isWholeFileSelected(prWorkflow, file.path)"
+                              [checked]="isHunkSelected(prWorkflow, file.path, hunkIndex)"
+                              (change)="togglePullRequestHunk(prWorkflow, file.path, hunkIndex, $event)">
+                            <span>Include this change section</span>
+                          </label>
+                          <code>{{ hunk.header }}</code>
+                        </div>
+                      </ng-container>
+                    </article>
+                  </div>
+                  <div class="pr-fields" *ngIf="canSelectPullRequestChanges(prWorkflow)">
+                    <label>
+                      Pull request title
+                      <input type="text" maxlength="256" [(ngModel)]="prWorkflow.title"
+                        (blur)="schedulePullRequestDraftSave(prWorkflow)" placeholder="Short, descriptive title">
+                    </label>
+                    <label>
+                      Description <span class="optional-label">optional</span>
+                      <textarea rows="3" maxlength="20000" [(ngModel)]="prWorkflow.body"
+                        (blur)="schedulePullRequestDraftSave(prWorkflow)"
+                        placeholder="Explain the purpose and context of these selected changes"></textarea>
+                    </label>
+                    <label class="pr-draft-toggle">
+                      <input type="checkbox" [(ngModel)]="prWorkflow.draft"
+                        (change)="schedulePullRequestDraftSave(prWorkflow)">
+                      Create as a draft pull request
+                    </label>
+                    <div class="pr-actions">
+                      <button type="button" class="pr-secondary-button"
+                        [disabled]="pullRequestBusy || !hasPullRequestSelection(prWorkflow)"
+                        (click)="previewPullRequest(prWorkflow)">
+                        {{ pullRequestBusy ? 'Preparing…' : 'Preview selected changes' }}
+                      </button>
+                      <button type="button" class="pr-text-button" [disabled]="pullRequestBusy"
+                        (click)="cancelPullRequest(prWorkflow)">Cancel draft</button>
+                    </div>
+                  </div>
+                  <section class="pr-preview" *ngIf="prWorkflow.status === 'preview_ready' && prWorkflow.preview">
+                    <h5>Final review</h5>
+                    <p>This branch will be created from <strong>{{ comparison.target_branch }}</strong> and contain only the selected changes.</p>
+                    <div class="pr-preview-summary">
+                      <span>{{ prWorkflow.preview.files?.length }} file(s)</span>
+                      <span>+{{ prWorkflow.preview.additions }} additions</span>
+                      <span>−{{ prWorkflow.preview.deletions }} deletions</span>
+                    </div>
+                    <pre *ngIf="prWorkflow.preview.stat">{{ prWorkflow.preview.stat }}</pre>
+                    <ul><li *ngFor="let path of prWorkflow.preview.files">{{ path }}</li></ul>
+                    <p class="pr-preview-diff-note" *ngIf="prWorkflow.preview.diff_truncated">
+                      {{ prWorkflow.preview.diff_note }}
+                    </p>
+                    <pre class="pr-preview-diff" *ngIf="prWorkflow.preview.diff">{{ prWorkflow.preview.diff }}</pre>
+                    <label class="pr-confirm-toggle">
+                      <input type="checkbox" [(ngModel)]="confirmPullRequest">
+                      I reviewed this preview and authorize creating a branch and GitHub pull request.
+                    </label>
+                    <div class="pr-actions">
+                      <button type="button" class="pr-publish-button"
+                        [disabled]="pullRequestBusy || !confirmPullRequest"
+                        (click)="createPullRequest(prWorkflow)">
+                        {{ pullRequestBusy ? 'Publishing to GitHub…' : 'Confirm and create pull request' }}
+                      </button>
+                      <button type="button" class="pr-secondary-button" [disabled]="pullRequestBusy"
+                        (click)="adjustPullRequestSelection(prWorkflow)">
+                        Adjust selection
+                      </button>
+                    </div>
+                  </section>
+                  <div class="pr-success" *ngIf="prWorkflow.status === 'created'">
+                    <strong>Pull request created successfully.</strong>
+                    <span>GitHub will handle review and merging; this app does not merge it.</span>
+                    <a [href]="prWorkflow.pr_url" target="_blank" rel="noopener noreferrer">Open pull request on GitHub ↗</a>
+                  </div>
+                  <div class="pr-error" role="alert" *ngIf="prWorkflow.error">
+                    <span>{{ prWorkflow.error }}</span>
+                    <span *ngIf="prWorkflow.status === 'failed'">Publishing may have pushed a branch before the failure. No pull request was confirmed.</span>
+                    <button *ngIf="prWorkflow.status === 'failed'" type="button" class="pr-text-button"
+                      (click)="cancelPullRequest(prWorkflow)">Discard this draft and start again</button>
+                  </div>
+                </section>
+              </ng-container>
+              <ng-template #startPullRequestPrompt>
+                <div class="pr-start">
+                  <div>
+                    <strong>Prepare a selective GitHub pull request</strong>
+                    <span>Choose whole files or individual change sections, preview them, then confirm publishing.</span>
+                  </div>
+                  <button type="button" class="pr-primary-button"
+                    [disabled]="pullRequestBusy || !comparison.files?.length"
+                    (click)="startPullRequest(comparison)">
+                    {{ pullRequestBusy ? 'Preparing…' : 'Choose changes' }}
+                  </button>
+                </div>
+              </ng-template>
               <div class="git-commit-list" *ngIf="comparison.source_only_commits?.length">
                 <strong>Commits in source not represented in target</strong>
                 <div *ngFor="let commit of comparison.source_only_commits" class="git-commit-row">
