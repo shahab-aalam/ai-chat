@@ -30,6 +30,12 @@ class ToolRoutingTests(unittest.TestCase):
             {"repository"},
         )
 
+    def test_last_commit_question_selects_repository(self):
+        self.assertEqual(select_tool_servers("show the last commit"), {"repository"})
+
+    def test_current_commit_question_selects_repository(self):
+        self.assertEqual(select_tool_servers("what is the current commit"), {"repository"})
+
     def test_read_repository_file_selects_repository(self):
         self.assertEqual(
             select_tool_servers("Read the repository file backend/app/config.py"),
@@ -56,6 +62,18 @@ class ToolRoutingTests(unittest.TestCase):
 
     def test_remote_git_branch_comparison_routes_to_repository(self):
         self.assertEqual(select_tool_servers("Compare remote GitHub branches feature/a and develop and show full code diff"), {"repository"})
+
+    def test_local_branch_comparison_routes_to_repository(self):
+        self.assertEqual(
+            select_tool_servers("Compare local branches main and workbranch. List the changed files."),
+            {"repository"},
+        )
+
+    def test_uncommitted_file_request_routes_to_repository(self):
+        self.assertEqual(
+            select_tool_servers("show the list of all uncommitted files"),
+            {"repository"},
+        )
 
     def test_branch_code_missing_from_target_routes_to_repository(self):
         self.assertEqual(select_tool_servers("Which code in branch feature/hydraulics does not yet exist in develop?"), {"repository"})

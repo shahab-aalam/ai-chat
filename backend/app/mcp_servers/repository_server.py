@@ -331,6 +331,67 @@ def get_repository_status() -> dict[str, Any]:
 
 
 @mcp.tool()
+def get_latest_commit() -> dict[str, Any]:
+    """Return the actual latest commit metadata from the configured local repository."""
+    try:
+        fields = _run_git(
+            "log", "-1", "--format=%H%x00%h%x00%aI%x00%an%x00%s"
+        ).split("\0")
+        if len(fields) != 5 or not all(fields):
+            raise RuntimeError("Git returned incomplete latest-commit metadata.")
+        return {
+            "repository": str(repository_root()),
+            "commit": fields[0],
+            "short_commit": fields[1],
+            "date": fields[2],
+            "author": fields[3],
+            "subject": fields[4],
+        }
+    except Exception as exc:
+        return {"error": str(exc), "repository": str(repository_root())}
+
+
+@mcp.tool()
+def list_uncommitted_files() -> dict[str, Any]:
+    """List actual staged, unstaged, and untracked files from the local Git working tree."""
+    try:
+        output = _run_git_at(
+            repository_root(), "status", "--porcelain=v1", "-z",
+            "--untracked-files=all",
+        )
+        entries = output.split("\0")
+        files = []
+        index = 0
+        while index < len(entries):
+            entry = entries[index]
+            index += 1
+            if not entry:
+                continue
+            if len(entry) < 4 or entry[2] != " ":
+                raise RuntimeError("Git returned an invalid porcelain status entry.")
+            status = entry[:2]
+            path = entry[3:]
+            if not path:
+                raise RuntimeError("Git returned a status entry without a file path.")
+            item = {
+                "path": path,
+                "status": status,
+                "staged": status[0] not in (" ", "?"),
+                "unstaged": status[1] not in (" ", "?"),
+                "untracked": status == "??",
+            }
+            if "R" in status or "C" in status:
+                if index >= len(entries) or not entries[index]:
+                    raise RuntimeError("Git returned an incomplete rename/copy status entry.")
+                item["original_path"] = entries[index]
+                index += 1
+            files.append(item)
+        return {"repository": str(repository_root()), "files": files, "count": len(files)}
+    except Exception as exc:
+        return {"error": str(exc), "repository": str(repository_root())}
+
+
+@mcp.tool()
 def search_code(query: str, max_results: int = 12) -> dict[str, Any]:
     """Search tracked source files in the configured local repository."""
     query = (query or "").strip()

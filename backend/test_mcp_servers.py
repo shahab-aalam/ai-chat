@@ -55,6 +55,8 @@ async def main():
                     "calculator__multiply_numbers", "calculator__divide_numbers",
                     "countries__country_information",
                     "repository__get_repository_status", "repository__search_code",
+                    "repository__get_latest_commit",
+                    "repository__list_uncommitted_files",
                     "repository__read_repository_file", "repository__get_file_history",
                     "repository__compare_branches",
                     "repository__fetch_remote_repository",
@@ -73,6 +75,12 @@ async def main():
                 status = await gateway.call("repository__get_repository_status", {})
                 if status.get("branch") != "main":
                     raise AssertionError(f"Unexpected repository status: {status}")
+                latest_commit = await gateway.call("repository__get_latest_commit", {})
+                if latest_commit.get("error") or len(latest_commit.get("commit", "")) != 40:
+                    raise AssertionError(f"Unexpected latest-commit result: {latest_commit}")
+                uncommitted = await gateway.call("repository__list_uncommitted_files", {})
+                if uncommitted.get("error") or uncommitted.get("files") != []:
+                    raise AssertionError(f"Unexpected uncommitted-file result: {uncommitted}")
                 search = await gateway.call("repository__search_code", {"query": "TOKEN_TTL"})
                 if not search.get("matches") or search["matches"][0]["file"] != "auth.py":
                     raise AssertionError(f"Unexpected repository search result: {search}")

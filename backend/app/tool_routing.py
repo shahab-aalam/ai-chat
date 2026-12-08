@@ -48,6 +48,7 @@ def select_tool_servers(question: str) -> set[str]:
         "branch a", "branch b", "not merged", "not yet merged", "missing from",
         "code differences", "complete diff", "full diff", "branch comparison", "compare branch", "branch differences",
         "latest commit", "latest commits", "recent commit", "recent commits",
+        "current commit", "last commit", "most recent commit",
         "commit history", "file history", "search the code", "search code",
         "find in the repository", "read repository file", "compare branches",
         "changes between branches", "working tree changes", "modified files in git",
@@ -62,8 +63,18 @@ def select_tool_servers(question: str) -> set[str]:
         and any(term in q for term in ("compare", "difference", "changes", "which code", "what code", "show"))
         and any(term in q for term in ("not yet", "not merged", "missing", "different", "absent", "not present", "not exist", "ahead", "behind"))
     )
+    local_branch_compare_intent = (
+        "local" in q
+        and "branch" in q
+        and any(term in q for term in ("compare", "comparison", "difference", "changed file"))
+    )
+    uncommitted_files_intent = (
+        any(term in q for term in ("uncommitted", "not committed", "not yet committed"))
+        and any(term in q for term in ("file", "change", "working tree", "working directory"))
+    )
     if (any(term in q for term in traceability_intents + explicit_git_intents)
-            or file_read_intent or branch_diff_intent):
+            or file_read_intent or branch_diff_intent or local_branch_compare_intent
+            or uncommitted_files_intent):
         selected.add("repository")
 
     # A general comparison is a cross-source request when the user explicitly names both docs and code/repo.

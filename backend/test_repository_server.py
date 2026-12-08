@@ -46,6 +46,40 @@ class RepositoryServerTests(unittest.TestCase):
         self.assertEqual(len(result["head"]), 7)
         self.assertFalse(result["has_changes"])
 
+    def test_latest_commit_matches_git_log(self):
+        expected = subprocess.run(
+            ["git", "log", "-1", "--format=%H%x00%h%x00%aI%x00%an%x00%s"],
+            cwd=self.root, check=True, capture_output=True, text=True,
+        ).stdout.strip().split("\0")
+
+        result = repo.get_latest_commit()
+
+        self.assertEqual(result["commit"], expected[0])
+        self.assertEqual(result["short_commit"], expected[1])
+        self.assertEqual(result["date"], expected[2])
+        self.assertEqual(result["author"], expected[3])
+        self.assertEqual(result["subject"], expected[4])
+
+    def test_list_uncommitted_files_reports_staged_unstaged_and_untracked(self):
+        (self.root / "auth.py").write_text("ACCESS_TOKEN_TTL = 3600\n", encoding="utf-8")
+        (self.root / "staged.txt").write_text("staged\n", encoding="utf-8")
+        git(self.root, "add", "staged.txt")
+        (self.root / "new file.txt").write_text("untracked\n", encoding="utf-8")
+
+        result = repo.list_uncommitted_files()
+
+        self.assertEqual(result["count"], 3)
+        files = {item["path"]: item for item in result["files"]}
+        self.assertTrue(files["auth.py"]["unstaged"])
+        self.assertTrue(files["staged.txt"]["staged"])
+        self.assertTrue(files["new file.txt"]["untracked"])
+
+    def test_list_uncommitted_files_empty_when_worktree_clean(self):
+        result = repo.list_uncommitted_files()
+        self.assertEqual(result, {
+            "repository": str(self.root.resolve()), "files": [], "count": 0
+        })
+
     def test_search_code_returns_file_and_line(self):
         result = repo.search_code("ACCESS_TOKEN_TTL")
         self.assertEqual(result["matches"][0]["file"], "auth.py")
