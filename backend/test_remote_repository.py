@@ -58,44 +58,33 @@ class RemoteRepositoryTests(unittest.TestCase):
                 os.environ[key] = value
         self.temp.cleanup()
 
-    def test_remote_branch_listing_does_not_clone_repository(self):
-        result = repo.list_remote_branches()
-        self.assertNotIn("error", result)
-        self.assertIn("main", result["branches"])
-        self.assertIn("feature/calculation", result["branches"])
-        self.assertFalse((self.cache / "github-remote.git").exists())
-
-    def test_fetch_remote_repository_clones_and_lists_branches(self):
-        result = repo.fetch_remote_repository()
-        self.assertNotIn("error", result)
-        self.assertIn("main", result["branches"])
-        self.assertIn("feature/calculation", result["branches"])
-        self.assertTrue((self.cache / "github-remote.git" / "HEAD").exists())
+    def test_comparison_cache_is_initialized_only_when_git_diff_is_needed(self):
+        result = repo._ensure_remote_fetched()
+        self.assertEqual(result["repository_url"], str(self.origin))
+        self.assertTrue((self.cache / "gitlab-remote.git" / "HEAD").exists())
 
     def test_existing_non_repository_cache_path_returns_actionable_error(self):
-        cache_repo = self.cache / "github-remote.git"
+        cache_repo = self.cache / "gitlab-remote.git"
         cache_repo.mkdir(parents=True)
         marker = cache_repo / "keep.txt"
         marker.write_text("preserve existing contents", encoding="utf-8")
 
-        result = repo.fetch_remote_repository()
+        with self.assertRaisesRegex(ValueError, "Move the existing folder"):
+            repo._ensure_remote_fetched()
 
-        self.assertIn("error", result)
-        self.assertIn("Move the existing folder", result["error"])
         self.assertEqual(marker.read_text(encoding="utf-8"), "preserve existing contents")
 
     def test_empty_interrupted_clone_scaffold_is_recovered(self):
-        cache_repo = self.cache / "github-remote.git"
+        cache_repo = self.cache / "gitlab-remote.git"
         for relative in (
             "hooks", "info", "objects", "objects/info", "objects/pack",
             "refs", "refs/heads", "refs/remotes", "refs/remotes/origin", "refs/tags",
         ):
             (cache_repo / relative).mkdir(parents=True, exist_ok=True)
 
-        result = repo.fetch_remote_repository()
+        result = repo._ensure_remote_fetched()
 
-        self.assertNotIn("error", result)
-        self.assertIn("main", result["branches"])
+        self.assertEqual(result["repository_url"], str(self.origin))
         self.assertTrue((cache_repo / "HEAD").exists())
 
     def test_remote_comparison_returns_full_diff_and_line_numbers(self):
@@ -131,7 +120,7 @@ class RemoteRepositoryTests(unittest.TestCase):
 
         self.assertNotIn("error", result)
         fetched = repo._run_git_at(
-            self.cache / "github-remote.git",
+            self.cache / "gitlab-remote.git",
             "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin",
         )
         self.assertEqual(set(fetched.splitlines()), {"main", "feature/calculation"})
@@ -150,6 +139,15 @@ class RemoteRepositoryTests(unittest.TestCase):
     def test_invalid_remote_url_rejected_without_network_access(self):
         os.environ["GIT_REMOTE_URL"] = "https://example.com/owner/repo.git"
         with self.assertRaises(ValueError):
+            repo._remote_url()
+
+    def test_gitlab_com_nested_project_url_is_supported(self):
+        os.environ["GIT_REMOTE_URL"] = "https://gitlab.com/group/subgroup/project.git"
+        self.assertEqual(repo._remote_project_path(), "group/subgroup/project")
+
+    def test_github_remote_url_is_not_supported(self):
+        os.environ["GIT_REMOTE_URL"] = "https://github.com/group/project.git"
+        with self.assertRaisesRegex(ValueError, "GitLab.com"):
             repo._remote_url()
 
     def test_branch_name_option_injection_rejected(self):

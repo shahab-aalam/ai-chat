@@ -59,8 +59,6 @@ async def main():
                     "repository__list_uncommitted_files",
                     "repository__read_repository_file", "repository__get_file_history",
                     "repository__compare_branches",
-                    "repository__fetch_remote_repository",
-                    "repository__list_remote_branches",
                     "repository__compare_remote_branches",
                 }
                 missing = expected - names

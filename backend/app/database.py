@@ -48,11 +48,28 @@ def init_db():
             data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
             FOREIGN KEY(session_id) REFERENCES sessions(id)
         );
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY, value TEXT NOT NULL
+        );
         ''')
         # Backward-compatible migration for databases created before message metadata existed.
         message_columns = {row["name"] for row in db.execute("PRAGMA table_info(messages)")}
         if "metadata" not in message_columns:
             db.execute("ALTER TABLE messages ADD COLUMN metadata TEXT")
+
+
+def get_setting(key):
+    with connect() as db:
+        row = db.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
+
+
+def set_setting(key, value):
+    with connect() as db:
+        db.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
+            (key, value)
+        )
 
 
 def create_session(session_id, title="New chat"):
@@ -144,7 +161,7 @@ def update_pr_workflow(workflow):
              workflow["session_id"], workflow["id"])
         )
         if not cursor.rowcount:
-            raise ValueError("Pull request workflow was not found.")
+            raise ValueError("Merge request workflow was not found.")
         db.execute("UPDATE sessions SET updated_at=? WHERE id=?",
                    (stamp, workflow["session_id"]))
 

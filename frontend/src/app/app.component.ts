@@ -1,5 +1,7 @@
 import { Component, OnInit, ViewChild, ElementRef, AfterViewChecked } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { forkJoin, of, Subscription } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 
 interface ChatMessage {
   role: string;
@@ -22,6 +24,16 @@ interface ChatSession {
   messages?: ChatMessage[];
   documents?: SessionDocument[];
   pull_request_workflows?: any[];
+}
+
+interface ActiveChatRequest {
+  requestId: string;
+  sessionId: string;
+  prompt: string;
+  userMessage: ChatMessage;
+  originalTitle: string;
+  stopRequested: boolean;
+  restorePromptOnStop: boolean;
 }
 
 @Component({
@@ -47,13 +59,24 @@ export class AppComponent implements OnInit, AfterViewChecked {
   status = '';
   pullRequestBusy = false;
   confirmPullRequest = false;
+  darkTheme = true;
+  settingsOpen = false;
+  clearingChats = false;
+  themeSaving = false;
+  settingsError = '';
+  private themeRequestSequence = 0;
   private shouldScroll = false;
   private selectionSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private selectionSaveSequence = 0;
+  private activeChatRequest: ActiveChatRequest | null = null;
+  private chatSubscription: Subscription | null = null;
+  stoppingChat = false;
 
   constructor(private http: HttpClient) {}
 
   ngOnInit(): void {
+    this.applyTheme();
+    this.loadThemePreference();
     this.loadSessions();
   }
 
@@ -81,6 +104,8 @@ export class AppComponent implements OnInit, AfterViewChecked {
   }
 
   newChat(): void {
+    if (this.clearingChats) return;
+    this.stopGeneration(false);
     this.resetPullRequestUi();
     this.http.post<ChatSession>(`${this.api}/api/sessions`, {}).subscribe({
       next: s => {
@@ -96,6 +121,8 @@ export class AppComponent implements OnInit, AfterViewChecked {
   }
 
   openChat(s: ChatSession): void {
+    if (this.clearingChats) return;
+    this.stopGeneration(false);
     this.resetPullRequestUi();
     this.http.get<ChatSession>(`${this.api}/api/sessions/${s.id}`).subscribe({
       next: full => {
@@ -116,6 +143,8 @@ export class AppComponent implements OnInit, AfterViewChecked {
 
   deleteChat(s: ChatSession, event: Event): void {
     event.stopPropagation();
+    if (this.clearingChats) return;
+    if (this.activeSession?.id === s.id) this.stopGeneration(false);
     this.http.delete(`${this.api}/api/sessions/${s.id}`).subscribe({
       next: () => {
         if (this.activeSession?.id === s.id) {
@@ -132,6 +161,91 @@ export class AppComponent implements OnInit, AfterViewChecked {
     });
   }
 
+  clearAllChats(): void {
+    const sessions = [...this.sessions];
+    if (this.busy || this.clearingChats || !sessions.length ||
+        !window.confirm(`Delete all ${sessions.length} chats and their uploaded documents? This cannot be undone.`)) {
+      return;
+    }
+
+    this.clearingChats = true;
+    forkJoin(sessions.map(session =>
+      this.http.delete(`${this.api}/api/sessions/${session.id}`).pipe(
+        map(() => true),
+        catchError(() => of(false))
+      )
+    )).subscribe({
+      next: deleted => {
+        const deletedIds = new Set(sessions
+          .filter((_, index) => deleted[index])
+          .map(session => session.id));
+        this.sessions = this.sessions.filter(session => !deletedIds.has(session.id));
+        if (this.activeSession && deletedIds.has(this.activeSession.id)) {
+          this.resetPullRequestUi();
+          this.activeSession = null;
+          this.messages = [];
+          this.documents = [];
+          this.pullRequestWorkflows = [];
+        }
+        const failedCount = deleted.filter(success => !success).length;
+        this.status = failedCount
+          ? `Could not delete ${failedCount} of ${sessions.length} chats.`
+          : '';
+        this.clearingChats = false;
+        if (failedCount) window.alert(this.status);
+        this.loadSessions();
+      }
+    });
+  }
+
+  private loadThemePreference(): void {
+    const sequence = this.themeRequestSequence;
+    this.http.get<{ dark_theme: boolean }>(`${this.api}/api/settings/theme`).subscribe({
+      next: preference => {
+        if (sequence !== this.themeRequestSequence) return;
+        this.darkTheme = preference.dark_theme;
+        this.settingsError = '';
+        this.applyTheme();
+      },
+      error: () => {
+        if (sequence === this.themeRequestSequence) {
+          this.settingsError = 'Could not load the saved theme. Using dark theme.';
+        }
+      }
+    });
+  }
+
+  setDarkTheme(event: Event): void {
+    const previousTheme = this.darkTheme;
+    this.darkTheme = (event.target as HTMLInputElement).checked;
+    const sequence = ++this.themeRequestSequence;
+    this.themeSaving = true;
+    this.settingsError = '';
+    this.applyTheme();
+    this.http.put<{ dark_theme: boolean }>(
+      `${this.api}/api/settings/theme`,
+      { dark_theme: this.darkTheme }
+    ).subscribe({
+      next: preference => {
+        if (sequence !== this.themeRequestSequence) return;
+        this.darkTheme = preference.dark_theme;
+        this.themeSaving = false;
+        this.applyTheme();
+      },
+      error: () => {
+        if (sequence !== this.themeRequestSequence) return;
+        this.darkTheme = previousTheme;
+        this.themeSaving = false;
+        this.settingsError = 'Could not save the theme preference.';
+        this.applyTheme();
+      }
+    });
+  }
+
+  private applyTheme(): void {
+    document.documentElement.setAttribute('data-theme', this.darkTheme ? 'dark' : 'light');
+  }
+
   onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
@@ -141,33 +255,52 @@ export class AppComponent implements OnInit, AfterViewChecked {
 
   send(): void {
     const text = this.input.trim();
-    if (!text || this.busy) return;
+    if (!text || this.busy || this.clearingChats) return;
     if (!this.activeSession) {
       this.status = 'Create or select a chat first.';
       return;
     }
 
-    // Optimistically update session title in UI if it is still "New chat"
-    if (this.activeSession.title === 'New chat') {
+    const originalTitle = this.activeSession.title;
+    if (originalTitle === 'New chat') {
       const preview = text.length > 42 ? text.slice(0, 42) + '...' : text;
       this.activeSession.title = preview;
       const inList = this.sessions.find(s => s.id === this.activeSession?.id);
       if (inList) inList.title = preview;
     }
 
+    const request: ActiveChatRequest = {
+      requestId: crypto.randomUUID(),
+      sessionId: this.activeSession.id,
+      prompt: text,
+      userMessage: { role: 'user', content: text },
+      originalTitle,
+      stopRequested: false,
+      restorePromptOnStop: true
+    };
+    this.activeChatRequest = request;
     this.input = '';
-    this.messages.push({ role: 'user', content: text });
+    this.messages.push(request.userMessage);
+    this.status = '';
     this.busy = true;
+    this.stoppingChat = false;
     this.busyMessage = /compare|comparison|difference|diff/i.test(text)
       ? 'Comparing remote branches and preparing line-by-line changes...'
       : 'Thinking...';
     this.shouldScroll = true;
 
-    this.http.post<any>(`${this.api}/api/chat`, {
-      session_id: this.activeSession.id,
-      message: text
+    this.chatSubscription = this.http.post<any>(`${this.api}/api/chat`, {
+      session_id: request.sessionId,
+      message: text,
+      request_id: request.requestId
     }).subscribe({
       next: result => {
+        if (this.activeChatRequest !== request) return;
+        if (result.cancelled || request.stopRequested) {
+          this.finishStoppedRequest(request);
+          return;
+        }
+
         // Deduplicate RAG source filenames
         const uniqueSources: string[] = Array.from(
           new Set<string>((result.sources || []).map((x: any) => x.filename))
@@ -199,21 +332,81 @@ export class AppComponent implements OnInit, AfterViewChecked {
         }
 
         this.status = details.join(' · ');
+        this.activeChatRequest = null;
+        this.chatSubscription = null;
         this.busy = false;
+        this.stoppingChat = false;
         this.busyMessage = 'Thinking...';
         this.shouldScroll = true;
         this.loadSessions();
       },
       error: err => {
+        if (this.activeChatRequest !== request || request.stopRequested) return;
         this.messages.push({
           role: 'assistant',
           content: err.error?.detail || 'Request failed. Please check the backend connection.'
         });
+        this.activeChatRequest = null;
+        this.chatSubscription = null;
         this.busy = false;
+        this.stoppingChat = false;
         this.busyMessage = 'Thinking...';
         this.shouldScroll = true;
       }
     });
+  }
+
+  stopGeneration(restorePrompt = true): void {
+    const request = this.activeChatRequest;
+    if (!request || this.stoppingChat) return;
+    request.stopRequested = true;
+    request.restorePromptOnStop = restorePrompt;
+    this.stoppingChat = true;
+    this.http.post<{ stopped: boolean }>(
+      `${this.api}/api/chat/${request.requestId}/stop`,
+      {}
+    ).subscribe({
+      next: result => {
+        if (this.activeChatRequest !== request) return;
+        if (result.stopped) {
+          this.finishStoppedRequest(request);
+          return;
+        }
+        request.stopRequested = false;
+        this.stoppingChat = false;
+        this.status = 'The request is no longer active. Please wait for its response.';
+      },
+      error: () => {
+        if (this.activeChatRequest !== request) return;
+        request.stopRequested = false;
+        this.stoppingChat = false;
+        this.status = 'Could not stop generation. It may still be processing.';
+      }
+    });
+  }
+
+  private finishStoppedRequest(request: ActiveChatRequest): void {
+    if (this.activeChatRequest !== request) return;
+    this.chatSubscription?.unsubscribe();
+    this.chatSubscription = null;
+    this.activeChatRequest = null;
+    this.busy = false;
+    this.stoppingChat = false;
+    this.busyMessage = 'Thinking...';
+
+    if (this.activeSession?.id === request.sessionId) {
+      this.messages = this.messages.filter(message => message !== request.userMessage);
+      if (request.restorePromptOnStop) this.input = request.prompt;
+      if (this.activeSession.title !== request.originalTitle) {
+        this.activeSession.title = request.originalTitle;
+        const inList = this.sessions.find(session => session.id === request.sessionId);
+        if (inList) inList.title = request.originalTitle;
+      }
+      this.status = request.restorePromptOnStop
+        ? 'Generation stopped. Edit your question and send it again.'
+        : '';
+      this.shouldScroll = true;
+    }
   }
 
   workflowForComparison(comparison: any): any {
@@ -246,12 +439,22 @@ export class AppComponent implements OnInit, AfterViewChecked {
   }
 
   startPullRequest(comparison: any): void {
+    this.startPullRequestWorkflow(comparison, false);
+  }
+
+  startFullBranchPullRequest(comparison: any): void {
+    this.startPullRequestWorkflow(comparison, true);
+  }
+
+  private startPullRequestWorkflow(comparison: any, fullBranch: boolean): void {
     if (!this.activeSession || this.pullRequestBusy) return;
     const sessionId = this.activeSession.id;
     this.pullRequestBusy = true;
-    this.status = 'Preparing a reviewable GitHub pull request…';
+    this.status = fullBranch
+      ? 'Preparing a full-branch GitLab merge request…'
+      : 'Preparing a selective GitLab merge request…';
     this.http.post<any>(
-      `${this.api}/api/sessions/${sessionId}/pull-requests`,
+      `${this.api}/api/sessions/${sessionId}/pull-requests${fullBranch ? '/full-branch' : ''}`,
       { source_branch: comparison.source_branch, target_branch: comparison.target_branch }
     ).subscribe({
       next: workflow => {
@@ -263,13 +466,15 @@ export class AppComponent implements OnInit, AfterViewChecked {
         const message = this.messages.find(item => item.gitComparison === comparison);
         if (message) message.gitComparison = workflow.comparison;
         this.pullRequestBusy = false;
-        this.status = 'Choose whole files or individual change sections, then preview before publishing.';
+        this.status = fullBranch
+          ? 'Review the full branch comparison, preview, then confirm the merge request.'
+          : 'Choose whole files or individual change sections, then preview before publishing.';
         this.shouldScroll = true;
       },
       error: error => {
         this.pullRequestBusy = false;
         if (this.activeSession?.id !== sessionId) return;
-        this.status = error.error?.detail || 'Could not prepare the pull request workflow.';
+        this.status = error.error?.detail || 'Could not prepare the merge request workflow.';
       }
     });
   }
@@ -329,7 +534,7 @@ export class AppComponent implements OnInit, AfterViewChecked {
         },
         error: error => {
           if (sequence === this.selectionSaveSequence && this.activeSession?.id === sessionId) {
-            workflow.error = error.error?.detail || 'Could not save this pull request draft.';
+            workflow.error = error.error?.detail || 'Could not save this merge request draft.';
           }
         }
       });
@@ -352,13 +557,19 @@ export class AppComponent implements OnInit, AfterViewChecked {
         if (this.activeSession?.id !== sessionId) return;
         this.replacePullRequestWorkflow(preview);
         this.confirmPullRequest = false;
-        this.status = 'Preview is ready. Review the selected changes before creating the pull request.';
+        this.status = workflow.mode === 'full_branch'
+          ? 'Preview is ready. Review the full branch comparison before creating the merge request.'
+          : 'Preview is ready. Review the selected changes before creating the merge request.';
         this.shouldScroll = true;
       },
       error: error => {
         this.pullRequestBusy = false;
         if (this.activeSession?.id !== sessionId) return;
-        workflow.error = error.error?.detail || 'Could not build the selected-change preview.';
+        workflow.error = error.error?.detail || (
+          workflow.mode === 'full_branch'
+            ? 'Could not build the full-branch preview.'
+            : 'Could not build the selected-change preview.'
+        );
       }
     });
   }
@@ -379,14 +590,14 @@ export class AppComponent implements OnInit, AfterViewChecked {
         if (this.activeSession?.id !== sessionId) return;
         this.replacePullRequestWorkflow(created);
         this.confirmPullRequest = false;
-        this.status = 'GitHub pull request created successfully.';
+        this.status = 'GitLab merge request created successfully.';
         this.loadSessions();
       },
       error: error => {
         this.pullRequestBusy = false;
         if (this.activeSession?.id !== sessionId) return;
         workflow.status = 'failed';
-        workflow.error = error.error?.detail || 'GitHub could not create the pull request.';
+        workflow.error = error.error?.detail || 'GitLab could not create the merge request.';
         this.http.get<any>(
           `${this.api}/api/sessions/${sessionId}/pull-requests/latest`
         ).subscribe({
@@ -412,11 +623,11 @@ export class AppComponent implements OnInit, AfterViewChecked {
         if (this.activeSession?.id !== sessionId) return;
         this.replacePullRequestWorkflow(cancelled);
         this.confirmPullRequest = false;
-        this.status = 'Pull request draft cancelled. No branch was published.';
+        this.status = 'Merge request draft cancelled. No branch was published.';
       },
       error: error => {
         if (this.activeSession?.id !== sessionId) return;
-        workflow.error = error.error?.detail || 'Could not cancel this pull request draft.';
+        workflow.error = error.error?.detail || 'Could not cancel this merge request draft.';
       }
     });
   }

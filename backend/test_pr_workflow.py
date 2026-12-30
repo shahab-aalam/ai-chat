@@ -19,6 +19,25 @@ def git(cwd: Path, *args: str) -> str:
     ).stdout.strip()
 
 
+class FakeGitLabGateway:
+    calls = []
+    response = {}
+
+    def __init__(self, server_names, *, allow_gitlab_writes=False):
+        self.allow_gitlab_writes = allow_gitlab_writes
+        self.tool_routes = {"gitlab__save_merge_request": ("gitlab", "save_merge_request")}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def call(self, name, arguments):
+        self.calls.append((name, arguments))
+        return self.response
+
+
 class PullRequestWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -157,6 +176,13 @@ class PullRequestWorkflowTests(unittest.TestCase):
                 "session-pr", self.workflow["id"], confirmed=False
             )
 
+    def test_merge_request_response_must_belong_to_configured_project(self):
+        with self.assertRaisesRegex(ValueError, "outside the configured project"):
+            pr_workflow._merge_request_url(
+                {"web_url": "https://gitlab.com/other/project/-/merge_requests/42"},
+                "acme/demo",
+            )
+
     def test_branch_change_after_preview_blocks_publication(self):
         pr_workflow.preview_workflow(
             "session-pr",
@@ -171,7 +197,7 @@ class PullRequestWorkflowTests(unittest.TestCase):
         git(self.work, "commit", "-m", "Update source after user preview")
         git(self.work, "push", "origin", "feature/selected-changes")
 
-        with patch.object(pr_workflow, "_github_slug", return_value="acme/demo"):
+        with patch.object(repository_server, "_remote_project_path", return_value="acme/demo"):
             with self.assertRaisesRegex(ValueError, "changed after comparison"):
                 pr_workflow.create_pull_request(
                     "session-pr", self.workflow["id"], confirmed=True
@@ -185,7 +211,7 @@ class PullRequestWorkflowTests(unittest.TestCase):
             git(self.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/ai-chat"),
         )
 
-    def test_confirmed_publish_pushes_only_selected_patch_and_opens_github_pr(self):
+    def test_confirmed_publish_pushes_selected_patch_and_creates_gitlab_merge_request(self):
         pr_workflow.preview_workflow(
             "session-pr",
             self.workflow["id"],
@@ -196,16 +222,13 @@ class PullRequestWorkflowTests(unittest.TestCase):
                 "draft": True,
             },
         )
-        gh_commands = []
-        with patch.object(pr_workflow, "_github_slug", return_value="acme/demo"):
+        FakeGitLabGateway.calls = []
+        FakeGitLabGateway.response = {
+            "web_url": "https://gitlab.com/acme/demo/-/merge_requests/42"
+        }
+        with patch.object(repository_server, "_remote_project_path", return_value="acme/demo"), \
+             patch.object(pr_workflow, "MCPToolGateway", FakeGitLabGateway):
             def fake_runner(command, **kwargs):
-                if command[0] == "gh":
-                    gh_commands.append(command)
-                    return subprocess.CompletedProcess(
-                        command, 0,
-                        stdout="https://github.com/acme/demo/pull/42\n",
-                        stderr="",
-                    )
                 return subprocess.run(command, **kwargs)
 
             created = pr_workflow.create_pull_request(
@@ -213,13 +236,15 @@ class PullRequestWorkflowTests(unittest.TestCase):
             )
 
         self.assertEqual(created["status"], "created")
-        self.assertEqual(created["pr_url"], "https://github.com/acme/demo/pull/42")
+        self.assertEqual(created["pr_url"], "https://gitlab.com/acme/demo/-/merge_requests/42")
         self.assertEqual(created["preview"]["files"], ["service.py"])
-        self.assertIn("--base", gh_commands[0])
-        self.assertEqual(gh_commands[0][gh_commands[0].index("--base") + 1], "main")
-        self.assertIn("--draft", gh_commands[0])
-        self.assertEqual(gh_commands[0][gh_commands[0].index("--title") + 1], "Update the early calculation")
-        self.assertEqual(gh_commands[0][gh_commands[0].index("--body") + 1], "Only the selected hunk is included.")
+        name, arguments = FakeGitLabGateway.calls[0]
+        self.assertEqual(name, "gitlab__save_merge_request")
+        self.assertEqual(arguments["project_id"], "acme/demo")
+        self.assertEqual(arguments["source_branch"], created["head_branch"])
+        self.assertEqual(arguments["target_branch"], "main")
+        self.assertEqual(arguments["title"], "Draft: Update the early calculation")
+        self.assertEqual(arguments["description"], "Only the selected hunk is included.")
         branch_ref = f"refs/heads/{created['head_branch']}"
         published_text = git(self.origin, "show", f"{branch_ref}:service.py")
         self.assertIn("early = 2", published_text)
@@ -227,6 +252,122 @@ class PullRequestWorkflowTests(unittest.TestCase):
         self.assertNotIn("unselected.py", git(self.origin, "ls-tree", "-r", "--name-only", branch_ref))
         self.assertEqual(git(self.origin, "rev-parse", "refs/heads/main"), self.workflow["comparison"]["target_commit"])
         self.assertEqual(database.get_pr_workflow("session-pr", self.workflow["id"])["pr_url"], created["pr_url"])
+
+    def test_full_branch_preview_and_publish_use_source_as_pr_head(self):
+        workflow = pr_workflow.new_full_branch_workflow(
+            "session-pr", self.workflow["comparison"]
+        )
+        preview = pr_workflow.preview_workflow(
+            "session-pr",
+            workflow["id"],
+            {
+                "selection": {"files": [], "hunks": {}},
+                "title": "Merge feature into main",
+                "body": "Include every change from the source branch.",
+            },
+        )
+
+        self.assertEqual(preview["mode"], "full_branch")
+        self.assertEqual(
+            set(preview["preview"]["files"]), {"service.py", "unselected.py"}
+        )
+        self.assertEqual(
+            preview["preview"]["source_commit"],
+            self.workflow["comparison"]["source_commit"],
+        )
+
+        FakeGitLabGateway.calls = []
+        FakeGitLabGateway.response = {
+            "web_url": "https://gitlab.com/acme/demo/-/merge_requests/43"
+        }
+        with patch.object(repository_server, "_remote_project_path", return_value="acme/demo"), \
+             patch.object(pr_workflow, "MCPToolGateway", FakeGitLabGateway):
+            def fake_runner(command, **kwargs):
+                return subprocess.run(command, **kwargs)
+
+            created = pr_workflow.create_pull_request(
+                "session-pr", workflow["id"], confirmed=True, runner=fake_runner
+            )
+
+        _, arguments = FakeGitLabGateway.calls[0]
+        self.assertEqual(arguments["source_branch"], "feature/selected-changes")
+        self.assertEqual(arguments["target_branch"], "main")
+        self.assertEqual(created["head_branch"], "feature/selected-changes")
+        self.assertEqual(created["pr_url"], "https://gitlab.com/acme/demo/-/merge_requests/43")
+        self.assertEqual(
+            git(self.origin, "rev-parse", "refs/heads/feature/selected-changes"),
+            self.workflow["comparison"]["source_commit"],
+        )
+        self.assertEqual(
+            git(self.origin, "rev-parse", "refs/heads/main"),
+            self.workflow["comparison"]["target_commit"],
+        )
+        self.assertEqual(
+            git(self.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/ai-chat"),
+            "",
+        )
+
+    def test_full_branch_publish_requires_confirmation_and_fresh_branch_snapshot(self):
+        workflow = pr_workflow.new_full_branch_workflow(
+            "session-pr", self.workflow["comparison"]
+        )
+        payload = {
+            "selection": {"files": [], "hunks": {}},
+            "title": "Merge feature into main",
+        }
+        pr_workflow.preview_workflow("session-pr", workflow["id"], payload)
+        with self.assertRaisesRegex(ValueError, "Explicit confirmation"):
+            pr_workflow.create_pull_request(
+                "session-pr", workflow["id"], confirmed=False
+            )
+
+        (self.work / "service.py").write_text("changed after preview\n", encoding="utf-8")
+        git(self.work, "add", ".")
+        git(self.work, "commit", "-m", "Move source after full-branch preview")
+        git(self.work, "push", "origin", "feature/selected-changes")
+
+        FakeGitLabGateway.calls = []
+        with patch.object(repository_server, "_remote_project_path", return_value="acme/demo"), \
+             patch.object(pr_workflow, "MCPToolGateway", FakeGitLabGateway):
+            def fake_runner(command, **kwargs):
+                return subprocess.run(command, **kwargs)
+
+            with self.assertRaisesRegex(ValueError, "changed after comparison"):
+                pr_workflow.create_pull_request(
+                    "session-pr", workflow["id"], confirmed=True, runner=fake_runner
+                )
+
+        self.assertEqual(FakeGitLabGateway.calls, [])
+        self.assertEqual(
+            database.get_pr_workflow("session-pr", workflow["id"])["status"],
+            "failed",
+        )
+
+    def test_full_branch_preview_rejects_incomplete_comparison_and_partial_selection(self):
+        incomplete_comparison = dict(self.workflow["comparison"])
+        incomplete_comparison["complete"] = False
+        incomplete = pr_workflow.new_full_branch_workflow(
+            "session-pr", incomplete_comparison
+        )
+        with self.assertRaisesRegex(ValueError, "comparison is incomplete"):
+            pr_workflow.preview_workflow(
+                "session-pr",
+                incomplete["id"],
+                {"selection": {"files": [], "hunks": {}}, "title": "Incomplete"},
+            )
+
+        full_branch = pr_workflow.new_full_branch_workflow(
+            "session-pr", self.workflow["comparison"]
+        )
+        with self.assertRaisesRegex(ValueError, "cannot include a partial selection"):
+            pr_workflow.preview_workflow(
+                "session-pr",
+                full_branch["id"],
+                {
+                    "selection": {"files": ["service.py"], "hunks": {}},
+                    "title": "Partial",
+                },
+            )
 
     def test_cancelled_workflow_is_persisted_and_does_not_publish(self):
         cancelled = pr_workflow.cancel_workflow("session-pr", self.workflow["id"])

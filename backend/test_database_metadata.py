@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app import database
+from app import database, main
 
 
 class DatabaseMetadataTests(unittest.TestCase):
@@ -43,6 +43,16 @@ class DatabaseMetadataTests(unittest.TestCase):
         database.add_message("old-session", "assistant", "New answer", metadata={"ok": True})
         loaded = database.get_session("old-session")
         self.assertEqual(loaded["messages"][1]["metadata"], {"ok": True})
+
+    def test_theme_preference_defaults_to_dark_and_persists_updates(self):
+        database.init_db()
+
+        self.assertEqual(main.get_theme_preference(), {"dark_theme": True})
+        self.assertEqual(
+            main.save_theme_preference(main.ThemePreference(dark_theme=False)),
+            {"dark_theme": False}
+        )
+        self.assertEqual(main.get_theme_preference(), {"dark_theme": False})
 
 
 if __name__ == "__main__":

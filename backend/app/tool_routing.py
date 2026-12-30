@@ -44,7 +44,7 @@ def select_tool_servers(question: str) -> set[str]:
     )
     explicit_git_intents = (
         "git status", "current branch", "branch am i on", "what branch",
-        "remote branches", "github repository", "github repo", "github branches", "compare remote", "compare remote branches",
+        "compare remote", "compare remote branches",
         "branch a", "branch b", "not merged", "not yet merged", "missing from",
         "code differences", "complete diff", "full diff", "branch comparison", "compare branch", "branch differences",
         "latest commit", "latest commits", "recent commit", "recent commits",
@@ -72,9 +72,38 @@ def select_tool_servers(question: str) -> set[str]:
         any(term in q for term in ("uncommitted", "not committed", "not yet committed"))
         and any(term in q for term in ("file", "change", "working tree", "working directory"))
     )
-    if (any(term in q for term in traceability_intents + explicit_git_intents)
-            or file_read_intent or branch_diff_intent or local_branch_compare_intent
-            or uncommitted_files_intent):
+    traceability_intent = any(term in q for term in traceability_intents)
+    gitlab_resource_intent = any(term in q for term in (
+        "branch", "commit", "file", "repository", "repo", "merge request",
+        "merge requests", "mr", "contents",
+    ))
+    remote_gitlab_intent = any(term in q for term in (
+        "remote branch", "remote commit", "remote repository", "remote repo",
+        "merge request", "merge requests",
+    )) or ("gitlab" in q and (
+        gitlab_resource_intent or bool(file_read_intent)
+    ))
+    remote_branch_comparison = (
+        remote_gitlab_intent
+        and "branch" in q
+        and any(term in q for term in ("compare", "comparison", "difference", "changes", "diff"))
+    )
+    if remote_gitlab_intent and not remote_branch_comparison:
+        selected.add("gitlab")
+    if (
+        traceability_intent
+        or remote_branch_comparison
+        or (
+            not remote_gitlab_intent
+            and (
+                any(term in q for term in explicit_git_intents)
+                or file_read_intent
+                or branch_diff_intent
+                or local_branch_compare_intent
+                or uncommitted_files_intent
+            )
+        )
+    ):
         selected.add("repository")
 
     # A general comparison is a cross-source request when the user explicitly names both docs and code/repo.

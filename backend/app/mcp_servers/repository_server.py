@@ -1,8 +1,8 @@
-"""Read-only local and remote Git repository intelligence MCP server.
+"""Read-only local Git inspection and complete Git-backed branch comparisons.
 
-Remote mode uses one explicitly configured GitHub repository. Authentication is
-provided by Git's configured credential helper (for example Git Credential
-Manager after `gh auth setup-git`); credentials areee never stored by this server.
+Remote Git fetches use the configured Git credential helper. GitLab API reads
+and merge-request operations use GitLab's official MCP server. This module
+never stores GitLab credentials.
 """
 from __future__ import annotations
 
@@ -91,16 +91,35 @@ def _remote_url() -> str:
     allow_local = os.getenv("GIT_ALLOW_LOCAL_REMOTE", "false").lower() == "true"
     if allow_local and (url.startswith("file://") or Path(url).expanduser().exists()):
         return url
-    if url.startswith("git@github.com:"):
-        if not re.fullmatch(r"git@github\.com:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", url):
-            raise ValueError("GIT_REMOTE_URL must identify one GitHub owner/repository path.")
+    if url.startswith("git@gitlab.com:"):
+        if not re.fullmatch(
+            r"git@gitlab\.com:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+(?:\.git)?",
+            url,
+        ):
+            raise ValueError("GIT_REMOTE_URL must identify one GitLab.com project path.")
         return url
     parsed = urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname != "github.com" or parsed.username or parsed.password:
-        raise ValueError("GIT_REMOTE_URL must be an HTTPS GitHub URL or git@github.com SSH URL. Do not embed credentials in it.")
-    if not re.fullmatch(r"/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", parsed.path):
-        raise ValueError("GIT_REMOTE_URL must identify one GitHub owner/repository path.")
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc != "gitlab.com"
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("GIT_REMOTE_URL must be an HTTPS GitLab.com URL or git@gitlab.com SSH URL. Do not embed credentials in it.")
+    if not re.fullmatch(r"/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+(?:\.git)?", parsed.path):
+        raise ValueError("GIT_REMOTE_URL must identify one GitLab.com project path.")
     return url
+
+
+def _remote_project_path() -> str:
+    url = _remote_url()
+    if url.startswith("git@gitlab.com:"):
+        path = url.split(":", 1)[1]
+    else:
+        path = urlparse(url).path.lstrip("/")
+    return path.removesuffix(".git")
 
 
 def _remote_cache_dir() -> Path:
@@ -111,9 +130,9 @@ def _remote_cache_dir() -> Path:
 
 
 def _remote_repo_dir() -> Path:
-    # One remote repository is deliberately supported in this first integration.
+    # One GitLab project is deliberately supported in this integration.
     cache = _remote_cache_dir()
-    return cache / "github-remote.git"
+    return cache / "gitlab-remote.git"
 
 
 def _is_empty_clone_scaffold(repo: Path) -> bool:
@@ -155,7 +174,7 @@ def _ensure_remote_fetched(branches: list[str] | None = None) -> dict[str, str]:
                 )
             configured_url = _run_git_at(repo, "remote", "get-url", "origin").strip()
             if configured_url != url:
-                raise ValueError("The cached remote repository URL differs from GIT_REMOTE_URL. Remove the git-cache/github-remote.git folder before changing repositories.")
+                raise ValueError("The cached remote repository URL differs from GIT_REMOTE_URL. Move the git-cache/gitlab-remote.git folder before changing projects.")
     else:
         _run_git_at(cache, "init", "--bare", str(repo))
         _run_git_at(repo, "remote", "add", "origin", url)
@@ -472,37 +491,8 @@ def compare_branches(base: str, head: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def fetch_remote_repository() -> dict[str, Any]:
-    """Clone/fetch the single GitHub repository configured by GIT_REMOTE_URL."""
-    try:
-        result = _ensure_remote_fetched()
-        branches = _run_git_at(_remote_repo_dir(), "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin")
-        return {**result, "branches": sorted(x for x in branches.splitlines() if x and x != "HEAD")}
-    except Exception as exc:
-        return {"error": str(exc)}
-
-
-@mcp.tool()
-def list_remote_branches() -> dict[str, Any]:
-    """List remote branch names without cloning or downloading repository history."""
-    try:
-        url = _remote_url()
-        output = _run_git_at(
-            SERVER_DIR, "ls-remote", "--heads", url, timeout=30
-        )
-        branches = []
-        for line in output.splitlines():
-            fields = line.split("\t", 1)
-            if len(fields) == 2 and fields[1].startswith("refs/heads/"):
-                branches.append(fields[1][len("refs/heads/"):])
-        return {"repository_url": url, "branches": sorted(branches)}
-    except Exception as exc:
-        return {"error": str(exc)}
-
-
-@mcp.tool()
 def compare_remote_branches(source_branch: str, target_branch: str) -> dict[str, Any]:
-    """Fetch GitHub and return source-only commits plus complete file diffs (source A vs target B).
+    """Fetch the configured remote and return source-only commits plus complete diffs (source A vs target B).
 
     Additions are lines present in source_branch but absent from target_branch. The result
     includes old/new line numbers, per-file blob metadata, and binary-file metadata.

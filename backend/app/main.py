@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from pathlib import Path
@@ -9,7 +10,7 @@ from .config import CORS_ORIGINS, UPLOAD_DIR
 from .database import (
     init_db, create_session, list_sessions, get_session,
     delete_session, add_document, get_document, delete_document_record,
-    list_pr_workflows
+    list_pr_workflows, get_setting, set_setting
 )
 from .rag import index_document, delete_document
 from .agent import run_chat
@@ -21,6 +22,7 @@ logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
                     datefmt="%H:%M:%S", force=True)
 logger = logging.getLogger(__name__)
+active_chat_tasks: dict[str, asyncio.Task] = {}
 
 app = FastAPI(title="Llama 3.2 RAG + MCP Repository Traceability POC", version="1.4.0")
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS,
@@ -34,6 +36,7 @@ def startup():
 class ChatRequest(BaseModel):
     session_id: str
     message: str
+    request_id: str | None = None
 
 class PullRequestStart(BaseModel):
     source_branch: str
@@ -48,9 +51,22 @@ class PullRequestSelection(BaseModel):
 class PullRequestConfirmation(BaseModel):
     confirmed: bool
 
+class ThemePreference(BaseModel):
+    dark_theme: bool
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+@app.get("/api/settings/theme")
+def get_theme_preference():
+    saved_value = get_setting("dark_theme")
+    return {"dark_theme": saved_value == "true" if saved_value is not None else True}
+
+@app.put("/api/settings/theme")
+def save_theme_preference(preference: ThemePreference):
+    set_setting("dark_theme", str(preference.dark_theme).lower())
+    return {"dark_theme": preference.dark_theme}
 
 @app.get("/api/sessions")
 def sessions():
@@ -100,7 +116,24 @@ async def start_pull_request_workflow(session_id: str, request: PullRequestStart
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:
-        logger.exception("Could not start pull request workflow")
+        logger.exception("Could not start merge request workflow")
+        raise HTTPException(500, str(exc))
+
+@app.post("/api/sessions/{session_id}/pull-requests/full-branch")
+async def start_full_branch_pull_request_workflow(
+    session_id: str, request: PullRequestStart
+):
+    if not get_session(session_id):
+        raise HTTPException(404, "Chat session not found")
+    try:
+        comparison = await run_in_threadpool(
+            compare_remote_branches, request.source_branch, request.target_branch
+        )
+        return pr_workflow.new_full_branch_workflow(session_id, comparison)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        logger.exception("Could not start full-branch merge request workflow")
         raise HTTPException(500, str(exc))
 
 @app.put("/api/sessions/{session_id}/pull-requests/{workflow_id}/selection")
@@ -138,7 +171,7 @@ async def create_pull_request(
         status = 404 if "not found" in str(exc).lower() else 400
         raise HTTPException(status, str(exc))
     except Exception as exc:
-        logger.exception("Pull request publication failed | workflow=%s", workflow_id)
+        logger.exception("Merge request publication failed | workflow=%s", workflow_id)
         raise HTTPException(502, str(exc))
 
 @app.post("/api/sessions/{session_id}/pull-requests/{workflow_id}/cancel")
@@ -188,20 +221,43 @@ def remove_document(session_id: str, document_id: str):
 
 @app.post("/api/chat")
 async def chat(request: ChatRequest):
+    request_id = request.request_id or str(uuid.uuid4())
+    task = asyncio.current_task()
+    if task is None:
+        raise HTTPException(500, "Could not track the chat request.")
+    if request_id in active_chat_tasks:
+        raise HTTPException(409, "A chat request with this ID is already active.")
+    active_chat_tasks[request_id] = task
     try:
         return await run_chat(request.session_id, request.message)
+    except asyncio.CancelledError:
+        logger.info("Chat request cancelled | session=%s request=%s",
+                    request.session_id, request_id)
+        return {"cancelled": True}
     except ValueError as exc:
         raise HTTPException(404, str(exc))
     except Exception as exc:
         logger.exception("Chat request failed")
         raise HTTPException(500, str(exc))
+    finally:
+        if active_chat_tasks.get(request_id) is task:
+            del active_chat_tasks[request_id]
+
+@app.post("/api/chat/{request_id}/stop")
+async def stop_chat(request_id: str):
+    task = active_chat_tasks.get(request_id)
+    if task is None or task.done():
+        return {"stopped": False}
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    return {"stopped": True}
 
 @app.get("/api/mcp/tools")
 async def discover_mcp_tools():
     try:
         async with MCPToolGateway() as gateway:
             output = {}
-            for server in ("calculator", "countries", "repository"):
+            for server in ("calculator", "countries", "repository", "gitlab"):
                 output[server] = []
             for public_name, (server, original) in gateway.tool_routes.items():
                 output[server].append({"model_tool_name": public_name, "mcp_tool_name": original})

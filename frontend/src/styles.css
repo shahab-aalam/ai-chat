@@ -48,8 +48,39 @@ body {
   margin-bottom: 14px;
 }
 
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 4px 16px;
+}
+
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.brand-name {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.sidebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
 .new-chat-btn {
-  width: 100%;
+  width: auto;
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -64,8 +95,118 @@ body {
   transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 
+.settings-btn,
+.clear-chats-btn {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-main);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.settings-btn:hover,
+.clear-chats-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.clear-chats-btn {
+  width: 28px;
+  height: 28px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.clear-chats-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.settings-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: 248px;
+  padding: 8px 0;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-main);
+  color: var(--text-primary);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+
+.theme-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.settings-error {
+  margin: 0;
+  padding: 4px 14px 8px;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.theme-setting input {
+  appearance: none;
+  width: 34px;
+  height: 20px;
+  flex: 0 0 auto;
+  margin: 0;
+  border-radius: 999px;
+  background: #b9c0c9;
+  cursor: pointer;
+  position: relative;
+  transition: background 0.15s ease;
+}
+
+.theme-setting input::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.15s ease;
+}
+
+.theme-setting input:checked {
+  background: var(--accent);
+}
+
+.theme-setting input:checked::before {
+  transform: translateX(14px);
+}
+
+.theme-setting input:focus-visible,
+.settings-btn:focus-visible,
+.clear-chats-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .new-chat-btn:hover {
   background: var(--bg-hover);
+}
+
+.sidebar-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .sidebar-section-label {
@@ -143,6 +284,10 @@ body {
   background: rgba(239, 68, 68, 0.1);
 }
 
+.delete-chat-btn:disabled {
+  cursor: not-allowed;
+}
+
 .empty-sessions {
   padding: 16px 10px;
   font-size: 13px;
@@ -203,22 +348,9 @@ body {
   flex-shrink: 0;
 }
 
-.model-badge {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  font-size: 15px;
-}
-
-.model-tag {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #eefaf6;
-  color: var(--accent-dark);
-  border: 1px solid #cceee3;
+.settings-control {
+  position: relative;
+  margin-left: auto;
 }
 
 .header-title {
@@ -639,7 +771,21 @@ textarea {
   cursor: not-allowed;
 }
 
-/* Selective GitHub pull request workflow */
+.send-btn.stop-btn {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.send-btn.stop-btn:hover:not(:disabled) {
+  background: #dc2626;
+}
+
+[data-theme="dark"] .send-btn.stop-btn {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+/* Selective GitLab merge request workflow */
 .pr-start,
 .pr-workflow {
   margin: 14px 0;
@@ -654,6 +800,11 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.pr-start > .pr-actions {
+  flex-direction: row;
+  flex-wrap: wrap;
 }
 
 .pr-start > div,
@@ -860,6 +1011,7 @@ textarea {
 }
 
 .pr-hunk-choice {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -872,6 +1024,11 @@ textarea {
   font-size: 11px;
 }
 
+.pr-hunk-choice:hover,
+.pr-hunk-choice:focus-within {
+  z-index: 10;
+}
+
 .pr-hunk-choice label {
   align-items: center;
 }
@@ -880,6 +1037,35 @@ textarea {
   overflow-wrap: anywhere;
   color: #657178;
   font-size: 10px;
+}
+
+.pr-hunk-tooltip {
+  display: none;
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid #d6e0e5;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(24, 38, 45, 0.2);
+}
+
+.pr-hunk-choice:hover .pr-hunk-tooltip,
+.pr-hunk-choice:focus-within .pr-hunk-tooltip {
+  display: block;
+}
+
+.pr-hunk-tooltip-lines {
+  padding: 5px 0;
+}
+
+.pr-hunk-tooltip .git-code-line {
+  padding-right: 10px;
 }
 
 .pr-fields {
@@ -1086,7 +1272,7 @@ textarea {
   margin-top: 18px;
   border: 1px solid var(--border-light);
   border-radius: 12px;
-  overflow: hidden;
+  overflow: visible;
   background: #fff;
   color: var(--text-primary);
 }
@@ -1138,7 +1324,7 @@ textarea {
 .git-code-line.added .git-line-marker { color: #16803d; font-weight: 700; }
 .git-code-line.removed { background: #fff0f0; color: #9b2424; }
 .git-code-line.removed .git-line-marker { color: #c43131; font-weight: 700; }
-.git-comparison-footnote { margin: 0; padding: 12px 16px; background: #fafafa; border-top: 1px solid var(--border-light); color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
+.git-comparison-footnote { margin: 0; padding: 12px 16px; border-radius: 0 0 11px 11px; background: #fafafa; border-top: 1px solid var(--border-light); color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
 @media (max-width: 640px) {
   .git-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .git-commit-row { grid-template-columns: 72px minmax(0, 1fr); }
@@ -1149,3 +1335,180 @@ textarea {
 .git-commit-identifiers { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px; border-bottom: 1px solid var(--border-light); color: var(--text-secondary); font-size: 10px; }
 .git-commit-identifiers code { color: var(--text-primary); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .git-no-changes { padding: 18px 16px; color: var(--text-secondary); font-size: 12px; }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-main: #141a22;
+  --bg-sidebar: #10151c;
+  --bg-hover: #222b36;
+  --bg-active: #293543;
+  --bg-user-bubble: #202a35;
+  --bg-input: #1b242e;
+  --border-light: #2a3542;
+  --border-med: #3a4654;
+  --text-primary: #e8edf4;
+  --text-secondary: #a6b1bf;
+  --text-muted: #8793a2;
+  --accent: #22b891;
+  --accent-dark: #31c69e;
+}
+
+:root[data-theme="dark"] .source-pill,
+:root[data-theme="dark"] .file-chip,
+:root[data-theme="dark"] .git-comparison,
+:root[data-theme="dark"] .pr-start,
+:root[data-theme="dark"] .pr-workflow,
+:root[data-theme="dark"] .pr-state,
+:root[data-theme="dark"] .pr-file-choice,
+:root[data-theme="dark"] .pr-hunk-tooltip {
+  background: #19222c;
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .logo-circle {
+  background: #202a35;
+  border-color: var(--border-light);
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .start-btn,
+:root[data-theme="dark"] .send-btn {
+  background: #e8edf4;
+  color: #121820;
+}
+
+:root[data-theme="dark"] .send-btn.stop-btn {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .send-btn:disabled {
+  background: #3a4654;
+  color: #8793a2;
+}
+
+:root[data-theme="dark"] .uploading-chip {
+  background: #17372f;
+  border-color: #285646;
+  color: #8fe0c4;
+}
+
+:root[data-theme="dark"] .input-box:focus-within {
+  background: #1b242e;
+  border-color: #506174;
+}
+
+:root[data-theme="dark"] .pr-secondary-button,
+:root[data-theme="dark"] .pr-state,
+:root[data-theme="dark"] .pr-preview,
+:root[data-theme="dark"] .pr-preview pre,
+:root[data-theme="dark"] .pr-preview-summary span,
+:root[data-theme="dark"] .pr-fields input[type="text"],
+:root[data-theme="dark"] .pr-fields textarea {
+  background: #202a35;
+  color: var(--text-primary);
+  border-color: #3a4654;
+}
+
+:root[data-theme="dark"] .pr-workflow-heading h4,
+:root[data-theme="dark"] .pr-preview h5,
+:root[data-theme="dark"] .pr-fields > label:not(.pr-draft-toggle),
+:root[data-theme="dark"] .pr-draft-toggle,
+:root[data-theme="dark"] .pr-confirm-toggle,
+:root[data-theme="dark"] .pr-hunk-choice,
+:root[data-theme="dark"] .pr-hunk-choice code,
+:root[data-theme="dark"] .pr-text-button {
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .pr-selection-guide,
+:root[data-theme="dark"] .pr-hunk-choice,
+:root[data-theme="dark"] .git-summary-grid div,
+:root[data-theme="dark"] .git-comparison-footnote,
+:root[data-theme="dark"] .git-hunk-heading,
+:root[data-theme="dark"] .git-binary-info {
+  background: #202a35;
+  color: var(--text-secondary);
+}
+
+:root[data-theme="dark"] .git-hunk {
+  border-color: #354251;
+}
+
+:root[data-theme="dark"] .git-complete,
+:root[data-theme="dark"] .pr-state-success {
+  background: #17372c;
+  border-color: #285646;
+  color: #b8f0d1;
+}
+
+:root[data-theme="dark"] .git-incomplete,
+:root[data-theme="dark"] .git-diff-warning {
+  background: #3a3222;
+  color: #f1d58e;
+}
+
+:root[data-theme="dark"] .git-binary-tag {
+  background: #303b48;
+  color: #c4ceda;
+}
+
+:root[data-theme="dark"] .git-commit-row code,
+:root[data-theme="dark"] .pr-selection-guide b {
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .git-file-counts,
+:root[data-theme="dark"] .git-code-line.added .git-line-marker,
+:root[data-theme="dark"] .pr-step-label {
+  color: #75d5b4;
+}
+
+:root[data-theme="dark"] .git-code-line.removed .git-line-marker {
+  color: #ff9e9e;
+}
+
+:root[data-theme="dark"] .git-code-line.added {
+  background: #17372c;
+  color: #b8f0d1;
+}
+
+:root[data-theme="dark"] .git-code-line.removed {
+  background: #3a2529;
+  color: #ffc4c4;
+}
+
+:root[data-theme="dark"] .pr-incomplete-note,
+:root[data-theme="dark"] .git-diff-warning {
+  background: #3a3222;
+  border-color: #65552c;
+  color: #f1d58e;
+}
+
+:root[data-theme="dark"] .pr-success {
+  background: #17372c;
+  border-color: #285646;
+  color: #b8f0d1;
+}
+
+:root[data-theme="dark"] .pr-error {
+  background: #3a2529;
+  border-color: #694047;
+  color: #ffc4c4;
+}
+
+:root[data-theme="dark"] .pr-preview .pr-preview-diff,
+:root[data-theme="dark"] .pr-preview ul {
+  background: #172029;
+  border-color: #354251;
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .pr-success a {
+  color: #75d5b4;
+}
+
+:root[data-theme="dark"] .pr-text-button:hover:not(:disabled) {
+  background: #3a2529;
+  color: #ffc4c4;
+}

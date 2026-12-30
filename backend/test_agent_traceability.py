@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 import sys
 import types
@@ -35,7 +36,7 @@ class FakeGateway:
 class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_traceability_turn_combines_rag_context_and_repository_mcp(self):
         FakeGateway.instances.clear()
-        fake_session = {"messages": [{"role": "user", "content": "Does our implementation satisfy the authentication requirements?"}]}
+        fake_session = {"messages": []}
         captured = {}
 
         async def fake_model_loop(messages, tools, gateway):
@@ -56,9 +57,33 @@ class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(FakeGateway.instances[0].servers, {"repository"})
         self.assertTrue(any("Authentication Requirements.md" in m.get("content", "") for m in captured["messages"]))
+        self.assertEqual(captured["messages"][-1], {
+            "role": "user",
+            "content": "Does our implementation satisfy the authentication requirements?",
+        })
         self.assertEqual(captured["tools"][0]["function"]["name"], "repository__search_code")
         self.assertEqual(result["available_tool_servers"], ["repository"])
         self.assertEqual(result["sources"][0]["filename"], "Authentication Requirements.md")
+
+    async def test_cancelled_chat_does_not_persist_its_user_message(self):
+        started = asyncio.Event()
+
+        async def wait_for_cancel(messages, tools, gateway):
+            started.set()
+            await asyncio.Event().wait()
+
+        with patch.object(agent, "get_session", return_value={"messages": []}), \
+             patch.object(agent, "add_message") as add_message, \
+             patch.object(agent, "retrieve", new=AsyncMock(return_value=[])), \
+             patch.object(agent, "select_tool_servers", return_value=set()), \
+             patch.object(agent, "_run_model_loop", side_effect=wait_for_cancel):
+            task = asyncio.create_task(agent.run_chat("session-1", "Update my question"))
+            await started.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        add_message.assert_not_called()
 
     async def test_model_loop_executes_discovered_repository_tool_and_uses_result(self):
         class FakeResponse:
@@ -426,12 +451,126 @@ class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("`backend/test_routing.py` — ?? (untracked)", answer)
         self.assertNotIn("backend/app/agent.py", answer)
 
+    async def test_explicit_gitlab_branch_list_uses_configured_project_and_paginates(self):
+        class FakeHttpClient:
+            @staticmethod
+            async def post(*args, **kwargs):
+                raise AssertionError("Explicit GitLab branch listing should use the MCP tool directly.")
+
+            def __init__(self, *args, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+
+        class Gateway:
+            def __init__(self):
+                self.called = []
+
+            async def call(self, name, arguments):
+                self.called.append((name, arguments))
+                if arguments["page"] == 1:
+                    return [{"name": f"branch-{index}", "sha": f"sha-{index}",
+                             "protected": False} for index in range(100)]
+                return [{"name": "last-branch", "sha": "sha-last",
+                         "protected": True}]
+
+        messages = [
+            {"role": "system", "content":
+             "The configured GitLab project is acme/demo. "
+             "Use this project path for GitLab MCP calls; do not query another project."},
+            {"role": "user", "content":
+             "List all remote GitLab branches for the configured project."},
+        ]
+        gateway = Gateway()
+        tools = [{"type": "function", "function": {
+            "name": "gitlab__list_branches", "parameters": {}
+        }}]
+
+        with patch.object(agent.httpx, "AsyncClient", FakeHttpClient):
+            answer = await agent._run_model_loop(messages, tools, gateway)
+
+        self.assertEqual(len(gateway.called), 2)
+        self.assertEqual(gateway.called[0], (
+            "gitlab__list_branches",
+            {"id": "acme/demo", "page": 1, "per_page": 100},
+        ))
+        self.assertEqual(gateway.called[1][1]["page"], 2)
+        self.assertEqual(gateway.called[1][1]["per_page"], 100)
+        self.assertIn("Branches in `acme/demo` (101)", answer)
+        self.assertIn("- `last-branch`", answer)
+        self.assertNotIn("gitlab__search", answer)
+
+    async def test_explicit_gitlab_branch_list_fails_clearly_if_tool_is_missing(self):
+        class FakeHttpClient:
+            @staticmethod
+            async def post(*args, **kwargs):
+                raise AssertionError("Missing GitLab branch tool must not fall back to model output.")
+
+            def __init__(self, *args, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+
+        class Gateway:
+            async def call(self, *args, **kwargs):
+                raise AssertionError("No tool should be called when branch listing is unavailable.")
+
+        messages = [{"role": "user", "content":
+                     "List all remote GitLab branches for the configured project."}]
+        tools = [{"type": "function", "function": {
+            "name": "gitlab__get_repository_file", "parameters": {}
+        }}]
+
+        with patch.object(agent.httpx, "AsyncClient", FakeHttpClient):
+            answer = await agent._run_model_loop(messages, tools, Gateway())
+
+        self.assertIn("did not expose a branch-listing tool", answer)
+
+    async def test_explicit_gitlab_file_read_uses_configured_project_tool(self):
+        class FakeHttpClient:
+            @staticmethod
+            async def post(*args, **kwargs):
+                raise AssertionError("Explicit GitLab file reads should use the MCP tool directly.")
+
+            def __init__(self, *args, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+
+        class Gateway:
+            def __init__(self):
+                self.called = []
+
+            async def call(self, name, arguments):
+                self.called.append((name, arguments))
+                return {"content": "source from GitLab"}
+
+        messages = [
+            {"role": "system", "content":
+             "The configured GitLab project is acme/demo. "
+             "Use this project path for GitLab MCP calls; do not query another project."},
+            {"role": "user", "content": "Read backend/app/agent.py from GitLab"},
+        ]
+        gateway = Gateway()
+        tools = [{"type": "function", "function": {
+            "name": "gitlab__get_repository_file", "parameters": {}
+        }}]
+
+        with patch.object(agent.httpx, "AsyncClient", FakeHttpClient):
+            answer = await agent._run_model_loop(messages, tools, gateway)
+
+        self.assertEqual(gateway.called, [(
+            "gitlab__get_repository_file",
+            {"project_id": "acme/demo", "file_path": "backend/app/agent.py", "ref": "HEAD"},
+        )])
+        self.assertIn("GitLab file contents for `backend/app/agent.py`", answer)
+        self.assertIn("source from GitLab", answer)
+
     async def test_model_loop_reports_tool_error_without_follow_up_generation(self):
         class FakeResponse:
             def raise_for_status(self): return None
             def json(self):
                 return {"message": {"role": "assistant", "content": "", "tool_calls": [
-                    {"function": {"name": "repository__list_remote_branches", "arguments": {}}}
+                    {"function": {"name": "gitlab__list_branches", "arguments": {
+                        "owner": "example", "repo": "sample"
+                    }}}
                 ]}}
 
         class FakeHttpClient:
@@ -447,7 +586,7 @@ class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
             async def call(self, name, arguments):
                 return {"error": "remote cache needs repair"}
 
-        tools = [{"type": "function", "function": {"name": "repository__list_remote_branches", "parameters": {}}}]
+        tools = [{"type": "function", "function": {"name": "gitlab__list_branches", "parameters": {}}}]
         with patch.object(agent.httpx, "AsyncClient", FakeHttpClient):
             answer = await agent._run_model_loop([{"role": "system", "content": "test"}], tools, Gateway())
 
@@ -455,7 +594,7 @@ class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(FakeHttpClient.calls, 1)
 
     async def test_general_question_does_not_start_any_mcp_gateway(self):
-        fake_session = {"messages": [{"role": "user", "content": "Explain what an API is."}]}
+        fake_session = {"messages": []}
         with patch.object(agent, "get_session", return_value=fake_session), \
              patch.object(agent, "add_message"), \
              patch.object(agent, "retrieve", new=AsyncMock(return_value=[])), \

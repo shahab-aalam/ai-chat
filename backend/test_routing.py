@@ -61,7 +61,31 @@ class ToolRoutingTests(unittest.TestCase):
         self.assertEqual(select_tool_servers("Compare the documented formula with the code and calculate 12 * 5"), {"calculator", "repository"})
 
     def test_remote_git_branch_comparison_routes_to_repository(self):
-        self.assertEqual(select_tool_servers("Compare remote GitHub branches feature/a and develop and show full code diff"), {"repository"})
+        self.assertEqual(select_tool_servers("Compare remote GitLab branches feature/a and develop and show full code diff"), {"repository"})
+
+    def test_remote_branch_listing_routes_to_gitlab_mcp(self):
+        self.assertEqual(select_tool_servers("List all remote GitLab branches"), {"gitlab"})
+
+    def test_gitlab_file_read_routes_to_gitlab_mcp(self):
+        self.assertEqual(
+            select_tool_servers("Read backend/app/config.py from the GitLab repository"),
+            {"gitlab"},
+        )
+
+    def test_file_read_mentioning_gitlab_routes_to_gitlab_mcp(self):
+        self.assertEqual(
+            select_tool_servers("Read backend/app/agent.py from GitLab"),
+            {"gitlab"},
+        )
+
+    def test_general_gitlab_question_does_not_start_mcp(self):
+        self.assertEqual(select_tool_servers("What is GitLab?"), set())
+
+    def test_remote_gitlab_branch_comparison_uses_repository_diff(self):
+        self.assertEqual(
+            select_tool_servers("Compare remote GitLab branches feature/a and develop"),
+            {"repository"},
+        )
 
     def test_local_branch_comparison_routes_to_repository(self):
         self.assertEqual(

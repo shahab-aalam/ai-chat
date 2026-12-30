@@ -1,10 +1,10 @@
-# Local MCP servers
+# MCP servers
 
-- `calculator_server.py`: arithmetic tools.
-- `countries_server.py`: country lookup through the configured REST Countries API v5 endpoint.
-- `repository_server.py`: read-only local Git inspection plus configured remote GitHub fetch, branch listing, and full branch comparison. The separate FastAPI pull-request workflow can publish a selected-change branch only after explicit user confirmation.
+- Calculator: local arithmetic tool.
+- Countries: REST Countries API v5 lookups.
+- Repository Intelligence: local Git inspection and complete Git-backed remote branch comparisons.
+- GitLab: GitLab.com's official MCP HTTP server for remote project, branch, file, commit, and merge-request operations.
 
-Each server is launched as a separate Python process over MCP stdio by `MCPToolGateway`. The agent starts only the server(s) selected for the current user request.
+The local Python servers use MCP stdio. The gateway starts only the server(s) selected for a request. GitLab MCP uses OAuth with the `mcp` scope and stores client metadata and tokens under ignored `backend/data`. Chat exposes only GitLab read tools; merge-request creation is called only after the user confirms the preview.
 
-
-Remote repository configuration is read from the backend process environment (`GIT_REMOTE_URL`, `GIT_CACHE_DIR`). Authenticate Git with GitHub CLI on the Windows user account (`gh auth login`, then `gh auth setup-git`). To publish pull requests, that account must also have permission to push branches and create pull requests in the configured repository. The app stores no GitHub credentials. Pull requests are created from a generated branch based on the target branch; the selected source changes are applied to that branch, and the original source and target branches are not modified.
+Git-backed remote branch comparison and selective generated-branch pushes use the configured Git credential helper independently of MCP OAuth. Neither comparison workflow modifies the compared source or target branches, and the app never merges a merge request.

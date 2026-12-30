@@ -2,16 +2,42 @@
   <!-- Sidebar -->
   <aside class="sidebar">
     <div class="sidebar-top">
-      <button class="new-chat-btn" (click)="newChat()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="12" y1="5" x2="12" y2="19"></line>
-          <line x1="5" y1="12" x2="19" y2="12"></line>
-        </svg>
-        <span>New chat</span>
-      </button>
+      <div class="brand-lockup">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m7 7 10 0M7.8 8.2l7.4 7.6M16.2 8.2l-7.4 7.6"></path>
+            <circle cx="6" cy="6" r="2.5"></circle>
+            <circle cx="18" cy="6" r="2.5"></circle>
+            <circle cx="8" cy="18" r="2.5"></circle>
+            <circle cx="16" cy="18" r="2.5"></circle>
+          </svg>
+        </span>
+        <span class="brand-name">IntelliMesh</span>
+      </div>
+      <div class="sidebar-actions">
+        <button class="new-chat-btn" type="button" [disabled]="clearingChats" (click)="newChat()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>New chat</span>
+        </button>
+      </div>
     </div>
 
-    <div class="sidebar-section-label">Recent chats</div>
+    <div class="sidebar-section-heading">
+      <div class="sidebar-section-label">Recent chats</div>
+      <button class="clear-chats-btn" type="button" title="Clear all chats"
+        aria-label="Clear all chats" [disabled]="sessions.length === 0 || clearingChats || busy"
+        (click)="clearAllChats()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 6h18"></path>
+          <path d="M8 6V4h8v2"></path>
+          <path d="m19 6-1 14H6L5 6"></path>
+          <path d="M10 11v5M14 11v5"></path>
+        </svg>
+      </button>
+    </div>
     <div class="session-list">
       <div
         class="session-item"
@@ -24,7 +50,8 @@
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
         </svg>
         <span class="session-title">{{ s.title || 'New chat' }}</span>
-        <button class="delete-chat-btn" title="Delete chat" (click)="deleteChat(s, $event)">
+        <button class="delete-chat-btn" title="Delete chat" [disabled]="busy"
+          (click)="deleteChat(s, $event)">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="3 6 5 6 21 6"></polyline>
             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -52,11 +79,28 @@
   <!-- Main Content -->
   <main class="main-area">
     <header class="top-bar">
-      <div class="model-badge">
-        <span class="model-name">Llama 3.2</span>
-        <span class="model-tag">RAG + MCP</span>
-      </div>
       <div class="header-title" *ngIf="activeSession">{{ activeSession.title }}</div>
+      <div class="settings-control">
+        <button class="settings-btn" type="button" title="Settings"
+          aria-label="Settings" aria-controls="app-settings-menu"
+          [attr.aria-expanded]="settingsOpen"
+          (click)="settingsOpen = !settingsOpen">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="m19.4 15 .1.1a1.7 1.7 0 1 1-2.4 2.4l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a1.7 1.7 0 1 1-3.4 0v-.2a1.7 1.7 0 0 0-2.9-1.2l-.1.1a1.7 1.7 0 1 1-2.4-2.4l.1-.1A1.7 1.7 0 0 0 4.2 12H4a1.7 1.7 0 1 1 0-3.4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a1.7 1.7 0 1 1 2.4-2.4l.1.1a1.7 1.7 0 0 0 2.9-1.2V2a1.7 1.7 0 1 1 3.4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a1.7 1.7 0 1 1 2.4 2.4l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a1.7 1.7 0 1 1 0 3.4h-.2a1.7 1.7 0 0 0-1.2 2.9z"></path>
+          </svg>
+        </button>
+        <div class="settings-menu" id="app-settings-menu" *ngIf="settingsOpen"
+          role="group" aria-label="Settings">
+          <label class="theme-setting">
+            <span>Dark theme</span>
+            <input type="checkbox" role="switch" aria-label="Dark theme"
+              [checked]="darkTheme" [disabled]="themeSaving"
+              (change)="setDarkTheme($event)">
+          </label>
+          <p class="settings-error" role="alert" *ngIf="settingsError">{{ settingsError }}</p>
+        </div>
+      </div>
     </header>
 
     <!-- Chat Messages -->
@@ -122,27 +166,36 @@
                 <div><strong>{{ comparison.deletions }}</strong><span>Removed lines</span></div>
               </div>
               <ng-container *ngIf="workflowForComparison(comparison) as prWorkflow; else startPullRequestPrompt">
-                <section class="pr-workflow" aria-label="GitHub pull request workflow">
+                <section class="pr-workflow" aria-label="GitLab merge request workflow">
                   <div class="pr-workflow-heading">
                     <div>
-                      <span class="pr-step-label">GITHUB PULL REQUEST</span>
-                      <h4>Choose exactly what to include</h4>
-                      <p>Selections are saved with this chat. The original source and target branches are not modified.</p>
+                      <span class="pr-step-label">GITLAB MERGE REQUEST</span>
+                      <h4>{{ prWorkflow.mode === 'full_branch' ? 'Create a full-branch merge request' : 'Choose exactly what to include' }}</h4>
+                      <p *ngIf="prWorkflow.mode !== 'full_branch'">Selections are saved with this chat. The original source and target branches are not modified.</p>
+                      <p *ngIf="prWorkflow.mode === 'full_branch'">The MR will use the source branch itself and include all its changes relative to the target branch.</p>
                     </div>
                     <span class="pr-state" [class.pr-state-success]="prWorkflow.status === 'created'">
                       {{ prWorkflow.status === 'preview_ready' ? 'Preview ready' : prWorkflow.status === 'created' ? 'Created' : prWorkflow.status === 'creating' ? 'Publishing…' : prWorkflow.status === 'failed' ? 'Needs attention' : 'Draft' }}
                     </span>
                   </div>
-                  <div class="pr-selection-guide" *ngIf="canSelectPullRequestChanges(prWorkflow)">
+                  <div class="pr-selection-guide" *ngIf="prWorkflow.mode !== 'full_branch' && canSelectPullRequestChanges(prWorkflow)">
                     <span><b>Whole file</b> includes every change in that file.</span>
                     <span><b>Individual sections</b> includes only selected hunks from a modified text file.</span>
                     <span>Added or deleted files can only be included whole. Binary or truncated diffs are unavailable for selection.</span>
                   </div>
-                  <div class="pr-incomplete-note" *ngIf="!comparison.complete && canSelectPullRequestChanges(prWorkflow)">
+                  <div class="pr-selection-guide" *ngIf="prWorkflow.mode === 'full_branch' && canSelectPullRequestChanges(prWorkflow)">
+                    <span><b>Head:</b> {{ comparison.source_branch }}</span>
+                    <span><b>Base:</b> {{ comparison.target_branch }}</span>
+                    <span>No generated branch will be created. Neither compared branch will be modified.</span>
+                  </div>
+                  <div class="pr-incomplete-note" *ngIf="prWorkflow.mode !== 'full_branch' && !comparison.complete && canSelectPullRequestChanges(prWorkflow)">
                     Some comparison diffs were truncated. Only files with a complete diff can be selected.
                   </div>
-                  <div class="pr-file-selection" *ngIf="canSelectPullRequestChanges(prWorkflow)">
-                    <article class="pr-file-choice" *ngFor="let file of comparison.files">
+                  <div class="pr-incomplete-note" *ngIf="prWorkflow.mode === 'full_branch' && !comparison.complete && canSelectPullRequestChanges(prWorkflow)">
+                    A full-branch MR requires a complete comparison. Compare the branches again before continuing.
+                  </div>
+                  <div class="pr-file-selection" *ngIf="prWorkflow.mode !== 'full_branch' && canSelectPullRequestChanges(prWorkflow)">
+                    <article class="pr-file-choice" *ngFor="let file of comparison.files; let fileIndex = index">
                       <label class="pr-file-toggle" *ngIf="!file.binary && !file.diff_truncated && file.diff">
                         <input type="checkbox"
                           [checked]="isWholeFileSelected(prWorkflow, file.path)"
@@ -159,17 +212,34 @@
                             <input type="checkbox"
                               [disabled]="isWholeFileSelected(prWorkflow, file.path)"
                               [checked]="isHunkSelected(prWorkflow, file.path, hunkIndex)"
+                              [attr.aria-describedby]="'pr-hunk-preview-' + prWorkflow.id + '-' + fileIndex + '-' + hunkIndex"
                               (change)="togglePullRequestHunk(prWorkflow, file.path, hunkIndex, $event)">
                             <span>Include this change section</span>
                           </label>
                           <code>{{ hunk.header }}</code>
+                          <div class="pr-hunk-tooltip"
+                            id="pr-hunk-preview-{{ prWorkflow.id }}-{{ fileIndex }}-{{ hunkIndex }}"
+                            role="tooltip">
+                            <div class="git-hunk-heading">{{ hunk.header }}</div>
+                            <div class="pr-hunk-tooltip-lines">
+                              <div class="git-code-line" *ngFor="let line of hunk.lines"
+                                [class.added]="line.type === 'added'"
+                                [class.removed]="line.type === 'removed'"
+                                [class.context]="line.type === 'context'">
+                                <span class="git-line-number">{{ line.old_line ?? '' }}</span>
+                                <span class="git-line-number">{{ line.new_line ?? '' }}</span>
+                                <span class="git-line-marker">{{ line.type === 'added' ? '+' : line.type === 'removed' ? '−' : ' ' }}</span>
+                                <code>{{ line.text }}</code>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </ng-container>
                     </article>
                   </div>
                   <div class="pr-fields" *ngIf="canSelectPullRequestChanges(prWorkflow)">
                     <label>
-                      Pull request title
+                      Merge request title
                       <input type="text" maxlength="256" [(ngModel)]="prWorkflow.title"
                         (blur)="schedulePullRequestDraftSave(prWorkflow)" placeholder="Short, descriptive title">
                     </label>
@@ -177,18 +247,18 @@
                       Description <span class="optional-label">optional</span>
                       <textarea rows="3" maxlength="20000" [(ngModel)]="prWorkflow.body"
                         (blur)="schedulePullRequestDraftSave(prWorkflow)"
-                        placeholder="Explain the purpose and context of these selected changes"></textarea>
+                        [placeholder]="prWorkflow.mode === 'full_branch' ? 'Explain the purpose and context of the full branch change' : 'Explain the purpose and context of these selected changes'"></textarea>
                     </label>
                     <label class="pr-draft-toggle">
                       <input type="checkbox" [(ngModel)]="prWorkflow.draft"
                         (change)="schedulePullRequestDraftSave(prWorkflow)">
-                      Create as a draft pull request
+                      Create as a draft merge request
                     </label>
                     <div class="pr-actions">
                       <button type="button" class="pr-secondary-button"
-                        [disabled]="pullRequestBusy || !hasPullRequestSelection(prWorkflow)"
+                        [disabled]="pullRequestBusy || (prWorkflow.mode !== 'full_branch' && !hasPullRequestSelection(prWorkflow)) || (prWorkflow.mode === 'full_branch' && !comparison.complete)"
                         (click)="previewPullRequest(prWorkflow)">
-                        {{ pullRequestBusy ? 'Preparing…' : 'Preview selected changes' }}
+                        {{ pullRequestBusy ? 'Preparing…' : prWorkflow.mode === 'full_branch' ? 'Preview full branch MR' : 'Preview selected changes' }}
                       </button>
                       <button type="button" class="pr-text-button" [disabled]="pullRequestBusy"
                         (click)="cancelPullRequest(prWorkflow)">Cancel draft</button>
@@ -196,7 +266,8 @@
                   </div>
                   <section class="pr-preview" *ngIf="prWorkflow.status === 'preview_ready' && prWorkflow.preview">
                     <h5>Final review</h5>
-                    <p>This branch will be created from <strong>{{ comparison.target_branch }}</strong> and contain only the selected changes.</p>
+                    <p *ngIf="prWorkflow.mode !== 'full_branch'">A generated branch will be created from <strong>{{ comparison.target_branch }}</strong> and contain only the selected changes.</p>
+                    <p *ngIf="prWorkflow.mode === 'full_branch'">This MR will be from <strong>{{ comparison.source_branch }}</strong> into <strong>{{ comparison.target_branch }}</strong> and include all branch changes.</p>
                     <div class="pr-preview-summary">
                       <span>{{ prWorkflow.preview.files?.length }} file(s)</span>
                       <span>+{{ prWorkflow.preview.additions }} additions</span>
@@ -210,28 +281,29 @@
                     <pre class="pr-preview-diff" *ngIf="prWorkflow.preview.diff">{{ prWorkflow.preview.diff }}</pre>
                     <label class="pr-confirm-toggle">
                       <input type="checkbox" [(ngModel)]="confirmPullRequest">
-                      I reviewed this preview and authorize creating a branch and GitHub pull request.
+                      {{ prWorkflow.mode === 'full_branch' ? 'I reviewed the full branch comparison and authorize creating this merge request.' : 'I reviewed this preview and authorize creating a branch and GitLab merge request.' }}
                     </label>
                     <div class="pr-actions">
                       <button type="button" class="pr-publish-button"
                         [disabled]="pullRequestBusy || !confirmPullRequest"
                         (click)="createPullRequest(prWorkflow)">
-                        {{ pullRequestBusy ? 'Publishing to GitHub…' : 'Confirm and create pull request' }}
+                        {{ pullRequestBusy ? 'Publishing to GitLab…' : prWorkflow.mode === 'full_branch' ? 'Confirm MR from source to target' : 'Confirm and create merge request' }}
                       </button>
                       <button type="button" class="pr-secondary-button" [disabled]="pullRequestBusy"
                         (click)="adjustPullRequestSelection(prWorkflow)">
-                        Adjust selection
+                        {{ prWorkflow.mode === 'full_branch' ? 'Edit MR details' : 'Adjust selection' }}
                       </button>
                     </div>
                   </section>
                   <div class="pr-success" *ngIf="prWorkflow.status === 'created'">
-                    <strong>Pull request created successfully.</strong>
-                    <span>GitHub will handle review and merging; this app does not merge it.</span>
-                    <a [href]="prWorkflow.pr_url" target="_blank" rel="noopener noreferrer">Open pull request on GitHub ↗</a>
+                    <strong>{{ prWorkflow.mode === 'full_branch' ? 'Full-branch merge request created successfully.' : 'Merge request created successfully.' }}</strong>
+                    <span>GitLab will handle review and merging; this app does not merge it.</span>
+                    <a [href]="prWorkflow.pr_url" target="_blank" rel="noopener noreferrer">Open merge request on GitLab ↗</a>
                   </div>
                   <div class="pr-error" role="alert" *ngIf="prWorkflow.error">
                     <span>{{ prWorkflow.error }}</span>
-                    <span *ngIf="prWorkflow.status === 'failed'">Publishing may have pushed a branch before the failure. No pull request was confirmed.</span>
+                    <span *ngIf="prWorkflow.status === 'failed' && prWorkflow.mode !== 'full_branch'">Publishing may have pushed a branch before the failure. No merge request was confirmed.</span>
+                    <span *ngIf="prWorkflow.status === 'failed' && prWorkflow.mode === 'full_branch'">The compared branches were not modified. Check GitLab for an existing MR before retrying.</span>
                     <button *ngIf="prWorkflow.status === 'failed'" type="button" class="pr-text-button"
                       (click)="cancelPullRequest(prWorkflow)">Discard this draft and start again</button>
                   </div>
@@ -240,14 +312,21 @@
               <ng-template #startPullRequestPrompt>
                 <div class="pr-start">
                   <div>
-                    <strong>Prepare a selective GitHub pull request</strong>
-                    <span>Choose whole files or individual change sections, preview them, then confirm publishing.</span>
+                    <strong>Create a GitLab merge request</strong>
+                    <span>Choose selected files or hunks, or create an MR from the full source branch.</span>
                   </div>
-                  <button type="button" class="pr-primary-button"
-                    [disabled]="pullRequestBusy || !comparison.files?.length"
-                    (click)="startPullRequest(comparison)">
-                    {{ pullRequestBusy ? 'Preparing…' : 'Choose changes' }}
-                  </button>
+                  <div class="pr-actions">
+                    <button type="button" class="pr-primary-button"
+                      [disabled]="pullRequestBusy || !comparison.files?.length"
+                      (click)="startPullRequest(comparison)">
+                      {{ pullRequestBusy ? 'Preparing…' : 'Choose changes' }}
+                    </button>
+                    <button type="button" class="pr-secondary-button"
+                      [disabled]="pullRequestBusy || !comparison.files?.length"
+                      (click)="startFullBranchPullRequest(comparison)">
+                      {{ pullRequestBusy ? 'Preparing…' : 'Create MR from ' + comparison.source_branch + ' to ' + comparison.target_branch }}
+                    </button>
+                  </div>
                 </div>
               </ng-template>
               <div class="git-commit-list" *ngIf="comparison.source_only_commits?.length">
@@ -316,8 +395,8 @@
               <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
             </svg>
           </div>
-          <h1>Local AI Assistant</h1>
-          <p>Chat with Llama 3.2 powered by local RAG document retrieval and MCP tools.</p>
+          <h1>Welcome to IntelliMesh</h1>
+          <p>Your intelligent workspace for AI chat, local knowledge, and connected tools.</p>
           <button class="start-btn" (click)="newChat()">+ Start a new chat</button>
         </div>
       </div>
@@ -384,19 +463,25 @@
             [(ngModel)]="input"
             (keydown)="onKeyDown($event)"
             placeholder="Message Llama 3.2…"
+            [disabled]="busy"
             rows="1"
           ></textarea>
 
           <button
             class="send-btn"
+            [class.stop-btn]="busy"
             type="button"
-            title="Send message"
-            [disabled]="busy || !input.trim()"
-            (click)="send()"
+            [title]="busy ? (stoppingChat ? 'Stopping…' : 'Stop generating') : 'Send message'"
+            [attr.aria-label]="busy ? (stoppingChat ? 'Stopping generation' : 'Stop generating') : 'Send message'"
+            [disabled]="stoppingChat || (!busy && !input.trim())"
+            (click)="busy ? stopGeneration() : send()"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <svg *ngIf="!busy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <line x1="12" y1="19" x2="12" y2="5"></line>
               <polyline points="5 12 12 5 19 12"></polyline>
+            </svg>
+            <svg *ngIf="busy" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <rect x="3" y="3" width="10" height="10" rx="2"></rect>
             </svg>
           </button>
         </div>
