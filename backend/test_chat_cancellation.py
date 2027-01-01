@@ -11,7 +11,7 @@ class ChatCancellationTests(unittest.IsolatedAsyncioTestCase):
         request_id = str(uuid.uuid4())
         started = asyncio.Event()
 
-        async def blocked_chat(session_id, message):
+        async def blocked_chat(session_id, message, model):
             started.set()
             await asyncio.Event().wait()
 

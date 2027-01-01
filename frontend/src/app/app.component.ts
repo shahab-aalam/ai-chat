@@ -29,6 +29,7 @@ interface ChatSession {
 interface ActiveChatRequest {
   requestId: string;
   sessionId: string;
+  model: string;
   prompt: string;
   userMessage: ChatMessage;
   originalTitle: string;
@@ -45,6 +46,10 @@ export class AppComponent implements OnInit, AfterViewChecked {
   @ViewChild('fileInput') private fileInput?: ElementRef<HTMLInputElement>;
 
   api = 'http://127.0.0.1:8000';
+  models: string[] = [];
+  selectedModel = '';
+  modelsLoading = false;
+  modelsError = '';
   sessions: ChatSession[] = [];
   activeSession: ChatSession | null = null;
   messages: ChatMessage[] = [];
@@ -77,6 +82,7 @@ export class AppComponent implements OnInit, AfterViewChecked {
   ngOnInit(): void {
     this.applyTheme();
     this.loadThemePreference();
+    this.loadModels();
     this.loadSessions();
   }
 
@@ -94,6 +100,25 @@ export class AppComponent implements OnInit, AfterViewChecked {
         el.scrollTop = el.scrollHeight;
       }
     } catch {}
+  }
+
+  private loadModels(): void {
+    this.modelsLoading = true;
+    this.modelsError = '';
+    this.http.get<{ models: string[]; default_model: string }>(`${this.api}/api/models`).subscribe({
+      next: result => {
+        this.models = result.models;
+        this.selectedModel = this.models.includes(result.default_model)
+          ? result.default_model
+          : this.models[0] || '';
+        this.modelsLoading = false;
+        if (!this.models.length) this.modelsError = 'No Ollama models are installed.';
+      },
+      error: () => {
+        this.modelsLoading = false;
+        this.modelsError = 'Could not load models from Ollama.';
+      }
+    });
   }
 
   loadSessions(): void {
@@ -272,6 +297,7 @@ export class AppComponent implements OnInit, AfterViewChecked {
     const request: ActiveChatRequest = {
       requestId: crypto.randomUUID(),
       sessionId: this.activeSession.id,
+      model: this.selectedModel,
       prompt: text,
       userMessage: { role: 'user', content: text },
       originalTitle,
@@ -292,7 +318,8 @@ export class AppComponent implements OnInit, AfterViewChecked {
     this.chatSubscription = this.http.post<any>(`${this.api}/api/chat`, {
       session_id: request.sessionId,
       message: text,
-      request_id: request.requestId
+      request_id: request.requestId,
+      model: request.model
     }).subscribe({
       next: result => {
         if (this.activeChatRequest !== request) return;

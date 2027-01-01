@@ -69,7 +69,7 @@
           <span class="status-dot"></span>
           <span>Local Stack</span>
         </div>
-        <div class="arch-item">Llama 3.2 · Ollama</div>
+        <div class="arch-item">Ollama · {{ selectedModel || 'No model selected' }}</div>
         <div class="arch-item">ChromaDB · SQLite</div>
         <div class="arch-item">MCP · Calc, Countries, Repo</div>
       </div>
@@ -439,6 +439,19 @@
         </div>
 
         <!-- Unified ChatGPT-style Input Box -->
+        <div class="model-select-row">
+          <label for="chat-model">Model</label>
+          <select id="chat-model" [(ngModel)]="selectedModel"
+            [disabled]="busy || modelsLoading || models.length === 0"
+            aria-describedby="model-select-status">
+            <option *ngFor="let model of models" [value]="model">{{ model }}</option>
+          </select>
+          <span *ngIf="modelsLoading" id="model-select-status" class="model-select-status" role="status">
+            Loading models…
+          </span>
+          <span *ngIf="!modelsLoading && modelsError" id="model-select-status"
+            class="model-select-status" role="alert">{{ modelsError }}</span>
+        </div>
         <div class="input-box">
           <input
             #fileInput
@@ -462,8 +475,8 @@
           <textarea
             [(ngModel)]="input"
             (keydown)="onKeyDown($event)"
-            placeholder="Message Llama 3.2…"
-            [disabled]="busy"
+            [placeholder]="'Message ' + (selectedModel || 'the assistant') + '…'"
+            [disabled]="busy || !selectedModel"
             rows="1"
           ></textarea>
 
@@ -473,7 +486,7 @@
             type="button"
             [title]="busy ? (stoppingChat ? 'Stopping…' : 'Stop generating') : 'Send message'"
             [attr.aria-label]="busy ? (stoppingChat ? 'Stopping generation' : 'Stop generating') : 'Send message'"
-            [disabled]="stoppingChat || (!busy && !input.trim())"
+            [disabled]="stoppingChat || (!busy && (!input.trim() || !selectedModel))"
             (click)="busy ? stopGeneration() : send()"
           >
             <svg *ngIf="!busy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">

@@ -510,7 +510,7 @@ def _text_tool_call(content: str, allowed_tool_names: set[str]) -> dict | None:
     return {"function": {"name": name, "arguments": arguments}}
 
 
-async def _run_model_loop(messages, ollama_tools, gateway):
+async def _run_model_loop(messages, ollama_tools, gateway, model: str = CHAT_MODEL):
     """Run the Ollama tool-calling loop. With no selected MCP servers, no gateway is started."""
     answer = ""
     allowed_tool_names = {item["function"]["name"] for item in ollama_tools}
@@ -588,7 +588,7 @@ async def _run_model_loop(messages, ollama_tools, gateway):
                 response = await client.post(
                     f"{OLLAMA_BASE_URL}/api/chat",
                     json={
-                        "model": CHAT_MODEL,
+                        "model": model,
                         "messages": messages,
                         "tools": ollama_tools,
                         "stream": False,
@@ -599,7 +599,7 @@ async def _run_model_loop(messages, ollama_tools, gateway):
                 response.raise_for_status()
                 payload = response.json()
             logger.info("OLLAMA CHAT | iteration=%d duration=%.2fs model=%s",
-                        iteration, time.perf_counter() - call_started, CHAT_MODEL)
+                        iteration, time.perf_counter() - call_started, model)
 
             assistant_message = payload.get("message", {})
             calls = assistant_message.get("tool_calls") or []
@@ -735,7 +735,7 @@ async def _run_model_loop(messages, ollama_tools, gateway):
     return answer
 
 
-async def run_chat(session_id: str, question: str):
+async def run_chat(session_id: str, question: str, model: str = CHAT_MODEL):
     started = time.perf_counter()
     session = get_session(session_id)
     if not session:
@@ -789,7 +789,7 @@ async def run_chat(session_id: str, question: str):
             if not ollama_tools:
                 raise RuntimeError(f"No MCP tools were discovered for selected server(s): {sorted(allowed_servers)}")
             logger.info("MCP TOOLS EXPOSED | %s", [t["function"]["name"] for t in ollama_tools])
-            answer = await _run_model_loop(messages, ollama_tools, gateway)
+            answer = await _run_model_loop(messages, ollama_tools, gateway, model)
             structured_results = list(getattr(gateway, "structured_results", []))
             # Derive actual calls from the MCP CALL logs/routes, not merely advertised tools.
             # The gateway can also be used to identify which tools were called by inspecting
@@ -797,7 +797,7 @@ async def run_chat(session_id: str, question: str):
             tool_calls_used = [m.get("tool_name", "") for m in messages if m.get("role") == "tool"]
     else:
         logger.info("MCP SKIPPED | reason=no_tool_intent")
-        answer = await _run_model_loop(messages, [], None)
+        answer = await _run_model_loop(messages, [], None, model)
 
     if not answer:
         answer = "I couldn't generate a response. Please try again."

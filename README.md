@@ -3,7 +3,7 @@
 A Windows-friendly learning project containing:
 - Angular 16 frontend
 - FastAPI backend
-- Ollama `llama3.2:latest` chat model
+- User-selectable chat model from locally installed Ollama models (defaults to `llama3.2:latest`)
 - Ollama `nomic-embed-text` embeddings
 - ChromaDB persistent vector storage
 - SQLite chat/session/message storage

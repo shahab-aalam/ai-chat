@@ -2,11 +2,13 @@ import asyncio
 import logging
 import uuid
 from pathlib import Path
+
+import httpx
 from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from .config import CORS_ORIGINS, UPLOAD_DIR
+from .config import CORS_ORIGINS, OLLAMA_BASE_URL, CHAT_MODEL, UPLOAD_DIR
 from .database import (
     init_db, create_session, list_sessions, get_session,
     delete_session, add_document, get_document, delete_document_record,
@@ -37,6 +39,7 @@ class ChatRequest(BaseModel):
     session_id: str
     message: str
     request_id: str | None = None
+    model: str | None = None
 
 class PullRequestStart(BaseModel):
     source_branch: str
@@ -57,6 +60,29 @@ class ThemePreference(BaseModel):
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+async def _fetch_ollama_models() -> list[str]:
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(f"{OLLAMA_BASE_URL}/api/tags")
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.exception("Could not retrieve installed Ollama models")
+        raise HTTPException(502, "Could not retrieve installed models from Ollama.") from exc
+
+    raw_models = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(raw_models, list):
+        raise HTTPException(502, "Ollama returned an invalid installed-model list.")
+    return sorted({
+        model["name"]
+        for model in raw_models
+        if isinstance(model, dict) and isinstance(model.get("name"), str)
+    })
+
+@app.get("/api/models")
+async def available_models():
+    return {"models": await _fetch_ollama_models(), "default_model": CHAT_MODEL}
 
 @app.get("/api/settings/theme")
 def get_theme_preference():
@@ -229,11 +255,17 @@ async def chat(request: ChatRequest):
         raise HTTPException(409, "A chat request with this ID is already active.")
     active_chat_tasks[request_id] = task
     try:
-        return await run_chat(request.session_id, request.message)
+        model = request.model if request.model is not None else CHAT_MODEL
+        if request.model is not None:
+            if model not in await _fetch_ollama_models():
+                raise HTTPException(400, f"Model '{model}' is not installed in Ollama.")
+        return await run_chat(request.session_id, request.message, model)
     except asyncio.CancelledError:
         logger.info("Chat request cancelled | session=%s request=%s",
                     request.session_id, request_id)
         return {"cancelled": True}
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(404, str(exc))
     except Exception as exc:

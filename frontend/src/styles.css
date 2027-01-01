@@ -692,6 +692,33 @@ body {
   100% { transform: translateX(260%); }
 }
 
+.model-select-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.model-select-row select {
+  max-width: min(280px, 60%);
+  padding: 5px 28px 5px 9px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.model-select-row select:disabled {
+  opacity: 0.65;
+}
+
+.model-select-status {
+  color: var(--danger);
+}
+
 /* Input Box */
 .input-box {
   display: flex;

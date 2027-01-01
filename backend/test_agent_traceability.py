@@ -39,10 +39,11 @@ class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
         fake_session = {"messages": []}
         captured = {}
 
-        async def fake_model_loop(messages, tools, gateway):
+        async def fake_model_loop(messages, tools, gateway, model):
             captured["messages"] = messages
             captured["tools"] = tools
             captured["gateway"] = gateway
+            captured["model"] = model
             return "JWT requirement matched to auth.py."
 
         with patch.object(agent, "get_session", return_value=fake_session), \
@@ -53,7 +54,11 @@ class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
              }])), \
              patch.object(agent, "MCPToolGateway", FakeGateway), \
              patch.object(agent, "_run_model_loop", new=AsyncMock(side_effect=fake_model_loop)):
-            result = await agent.run_chat("session-1", "Does our implementation satisfy the authentication requirements?")
+            result = await agent.run_chat(
+                "session-1",
+                "Does our implementation satisfy the authentication requirements?",
+                "qwen2.5:latest",
+            )
 
         self.assertEqual(FakeGateway.instances[0].servers, {"repository"})
         self.assertTrue(any("Authentication Requirements.md" in m.get("content", "") for m in captured["messages"]))
@@ -62,13 +67,14 @@ class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
             "content": "Does our implementation satisfy the authentication requirements?",
         })
         self.assertEqual(captured["tools"][0]["function"]["name"], "repository__search_code")
+        self.assertEqual(captured["model"], "qwen2.5:latest")
         self.assertEqual(result["available_tool_servers"], ["repository"])
         self.assertEqual(result["sources"][0]["filename"], "Authentication Requirements.md")
 
     async def test_cancelled_chat_does_not_persist_its_user_message(self):
         started = asyncio.Event()
 
-        async def wait_for_cancel(messages, tools, gateway):
+        async def wait_for_cancel(messages, tools, gateway, model):
             started.set()
             await asyncio.Event().wait()
 
@@ -603,6 +609,29 @@ class AgentTraceabilityTests(unittest.IsolatedAsyncioTestCase):
             result = await agent.run_chat("session-2", "Explain what an API is.")
         gateway_class.assert_not_called()
         self.assertEqual(result["available_tool_servers"], [])
+
+    async def test_model_loop_sends_selected_model_to_ollama(self):
+        class FakeResponse:
+            def raise_for_status(self): pass
+            def json(self):
+                return {"message": {"role": "assistant", "content": "Answer"}}
+
+        class FakeHttpClient:
+            request_payload = None
+            def __init__(self, *args, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, json):
+                type(self).request_payload = json
+                return FakeResponse()
+
+        with patch.object(agent.httpx, "AsyncClient", FakeHttpClient):
+            answer = await agent._run_model_loop(
+                [{"role": "user", "content": "Hello"}], [], None, "qwen2.5:latest"
+            )
+
+        self.assertEqual(answer, "Answer")
+        self.assertEqual(FakeHttpClient.request_payload["model"], "qwen2.5:latest")
 
     async def test_remote_diff_is_preserved_for_frontend_and_compacted_for_model(self):
         class FakeResponse:
